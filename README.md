@@ -1,3 +1,51 @@
 # BudgIT
 
-A personal budget forecaster.
+A personal budget forecaster. It answers two questions: how much is safe to
+put on the SoFi card today, and when the card reaches $0.
+
+Built with Next.js, React and TypeScript. One codebase serves phone and
+desktop.
+
+## Run it on your PC (Windows)
+
+1. Install Node.js 22 LTS from https://nodejs.org (the "LTS" button).
+2. Clone into your working folder and install:
+
+   ```powershell
+   cd C:\dev
+   git clone https://github.com/HeavyGains/budgit.git BudgIT
+   cd BudgIT
+   npm install
+   ```
+
+3. Start the one dev server:
+
+   ```powershell
+   npm run dev
+   ```
+
+4. Open http://localhost:3000.
+
+### Open it on your phone (same Wi-Fi)
+
+`npm run dev` prints a **Network** address such as `http://192.168.1.20:3000`.
+Open that on your phone. If Windows asks whether to allow Node.js on private
+networks, choose **Allow**. Access from outside your home comes later
+(PR 15).
+
+## Scripts
+
+| Command             | What it does                      |
+| ------------------- | --------------------------------- |
+| `npm run dev`       | Dev server with live reload       |
+| `npm run build`     | Production build                  |
+| `npm start`         | Serve the production build        |
+| `npm run lint`      | ESLint                            |
+| `npm run typecheck` | TypeScript check                  |
+
+## Layout
+
+- `src/app/` screens: Home, Activity, Bills, Ask, Plan, Budget, Settings, More
+- `src/components/AppShell.tsx` phone tab bar and plus button, desktop sidebar (900px and wider)
+- `src/app/globals.css` the Money theme tokens (light and dark) and layout
+- `src/lib/prefs.ts` theme and privacy blur, saved per device
