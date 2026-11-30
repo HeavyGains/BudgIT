@@ -8,13 +8,13 @@ desktop.
 
 ## Run it on your PC (Windows)
 
-1. Install Node.js 22 LTS from https://nodejs.org (the "LTS" button).
-2. Clone into your working folder and install:
+1. Install Node.js 22 LTS from https://nodejs.org (the "LTS" button) and
+   Git from https://git-scm.com/download/win if you do not have it.
+2. Clone into your working folder (it must be empty) and install:
 
    ```powershell
-   cd C:\dev
-   git clone https://github.com/HeavyGains/budgit.git BudgIT
-   cd BudgIT
+   cd C:\dev\BudgIT
+   git clone https://github.com/HeavyGains/budgit.git .
    npm install
    ```
 
