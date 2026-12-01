@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { AddMenu } from "@/components/AddMenu";
+import { Backdrop } from "@/components/Backdrop";
 import { Brand } from "@/components/Brand";
 import { Icon } from "@/components/Icon";
 import { PrefToggles } from "@/components/PrefToggles";
@@ -18,6 +19,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="shell">
+      <Backdrop />
       <a className="skip-link" href="#main">
         Skip to content
       </a>
