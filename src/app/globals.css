@@ -41,7 +41,7 @@
     --positive: #4cc77e; --negative: #e86a55; --warning: #f0a92e;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.25);
     --flair-glow: rgb(63 185 122 / 0.16); --flair-fill: rgb(63 185 122 / 0.06);
-    --flair-line: rgb(63 185 122 / 0.28); --flair-gold: rgb(224 188 74 / 0.75);
+    --flair-line: rgb(63 185 122 / 0.28); --flair-gold: rgb(224 188 74 / 0.55);
   }
 }
 :root[data-theme="dark"] {
@@ -52,7 +52,7 @@
   --positive: #4cc77e; --negative: #e86a55; --warning: #f0a92e;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.25);
   --flair-glow: rgb(63 185 122 / 0.16); --flair-fill: rgb(63 185 122 / 0.06);
-  --flair-line: rgb(63 185 122 / 0.28); --flair-gold: rgb(224 188 74 / 0.75);
+  --flair-line: rgb(63 185 122 / 0.28); --flair-gold: rgb(224 188 74 / 0.55);
 }
 
 /* ---------- Base ---------- */
@@ -128,9 +128,9 @@ button { font: inherit; color: inherit; }
 .backdrop-swoosh--top { top: 0; left: 0; }
 .backdrop-swoosh--bottom { right: 0; bottom: 0; }
 .swoosh-fill { fill: var(--flair-fill); }
-.swoosh-line, .swoosh-gold { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; }
-.swoosh-line { stroke: var(--flair-line); stroke-width: 1.5; }
-.swoosh-gold { stroke: var(--flair-gold); stroke-width: 1.5; filter: drop-shadow(0 0 4px var(--flair-gold)); }
+.swoosh-line, .swoosh-gold { fill: none; stroke-linecap: round; }
+.swoosh-line { stroke: var(--flair-line); stroke-width: 18; }
+.swoosh-gold { stroke: var(--flair-gold); stroke-width: 8; }
 .sidebar { display: none; }
 
 .topbar {
