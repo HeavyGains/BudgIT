@@ -272,6 +272,37 @@ button { font: inherit; color: inherit; }
 .switch[aria-checked="true"] .switch-track { background: var(--primary); }
 .switch[aria-checked="true"] .switch-thumb { transform: translateX(20px); }
 
+/* ---------- Accounts ---------- */
+.notice { border-color: var(--negative); color: var(--negative); }
+.totals { display: grid; gap: 12px; }
+.total-amount { font-size: 2rem; font-weight: 600; }
+.totals dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
+.totals dt { color: var(--text-muted); }
+.totals dd { margin: 0; text-align: right; }
+.account-group { display: grid; gap: 10px; }
+.account-group > h2 { font-size: 1rem; color: var(--text-muted); font-weight: 600; }
+.account { display: grid; gap: 8px; }
+.account-head { display: flex; justify-content: space-between; gap: 12px; }
+.account-head h3 { font-size: 1.0625rem; }
+.account-balance { display: grid; justify-items: end; font-size: 1.125rem; font-weight: 600; white-space: nowrap; }
+.account-balance small { font-weight: 400; }
+details > summary { cursor: pointer; color: var(--primary); font-weight: 600; min-height: 32px; }
+.add-account > summary { font-size: 1.0625rem; }
+.form { display: grid; gap: 12px; margin-top: 10px; }
+.form label { display: grid; gap: 4px; font-weight: 500; }
+.form small { color: var(--text-muted); font-weight: 400; }
+.form input, .form select {
+  min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font: inherit;
+}
+.form input[inputmode="decimal"] { font-family: var(--font-num); }
+.form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.button--quiet { border-color: transparent; background: transparent; color: var(--text-muted); }
+.form:has(option[value="checking"]:not(:checked)) .only-checking,
+.form:has(option[value="credit_card"]:not(:checked)) .only-card { display: none; }
+.history { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.history li { display: flex; justify-content: space-between; color: var(--text-muted); }
+
 /* ---------- Desktop and tablet ---------- */
 @media (min-width: 900px) {
   .shell { display: grid; grid-template-columns: var(--sidebar-w) 1fr; }
@@ -298,6 +329,8 @@ button { font: inherit; color: inherit; }
   .chart-placeholder { height: 300px; }
   .setting { grid-template-columns: 1fr auto; align-items: center; }
   .setting > :last-child { justify-self: end; }
+  .totals { grid-template-columns: 1fr minmax(220px, auto); align-items: center; }
+  .form--inline { grid-template-columns: 1fr 1fr auto; align-items: end; }
 }
 
 @media (prefers-reduced-motion: reduce) {

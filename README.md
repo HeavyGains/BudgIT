@@ -42,6 +42,15 @@ networks, choose **Allow**. Access from outside your home comes later
 | `npm start`         | Serve the production build        |
 | `npm run lint`      | ESLint                            |
 | `npm run typecheck` | TypeScript check                  |
+| `npm test`          | Unit tests (Vitest)               |
+| `npm run db:generate` | New migration after a schema change |
+
+## Your data
+
+Everything is stored in one file, `budgit.db`, next to `package.json`. It is
+created on first use and never committed to Git. To start over, stop the dev
+server and delete that file. Schema changes ship as migrations in `drizzle/`
+and are applied automatically when the app starts.
 
 ## Layout
 
@@ -49,3 +58,5 @@ networks, choose **Allow**. Access from outside your home comes later
 - `src/components/AppShell.tsx` phone tab bar and plus button, desktop sidebar (900px and wider)
 - `src/app/globals.css` the Money theme tokens (light and dark) and layout
 - `src/lib/prefs.ts` theme and privacy blur, saved per device
+- `src/db/` database connection and tables (SQLite through libSQL and Drizzle)
+- `src/app/accounts/` Accounts screen and the actions that save to the database
