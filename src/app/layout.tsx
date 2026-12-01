@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, Inter } from "next/font/google";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ServiceWorker } from "@/components/ServiceWorker";
 import { PREFS_BOOT_SCRIPT } from "@/lib/prefs-boot";
 import "./globals.css";
 
@@ -15,7 +16,8 @@ const plexMono = IBM_Plex_Mono({
 export const metadata: Metadata = {
   title: { default: "BudgIT", template: "%s · BudgIT" },
   description: "Your budget forecaster: what is safe to pay today, and when the card hits $0.",
-  appleWebApp: { capable: true, title: "BudgIT", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "BudgIT", statusBarStyle: "black-translucent" },
+  applicationName: "BudgIT",
 };
 
 export const viewport: Viewport = {
@@ -41,6 +43,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <AppShell>{children}</AppShell>
+        <ServiceWorker />
       </body>
     </html>
   );
