@@ -31,7 +31,9 @@ const STOP = new Set(["bank", "credit", "federal", "union", "money", "other", "a
 const PASS_MIN_CENTS = 100_00;
 const PASS_DAYS = 3;
 const NOT_PASS_IN = new Set(["DIRECT_DEPOSIT", "INTEREST_EARNED"]);
-const NOT_PASS_OUT = new Set(["DEBIT_CARD", "ROUNDUP"]);
+// Paying a person (Zelle, P2P) or by check is a real payment with a budget
+// category, even when the same amount just came in.
+const NOT_PASS_OUT = new Set(["DEBIT_CARD", "ROUNDUP", "ZELLE", "P2P", "CHECK"]);
 
 function words(account: HeldAccount): string[] {
   return [account.institution, account.name]
@@ -63,8 +65,8 @@ function daysBetween(a: string, b: string): number {
 
 /**
  * Decides every row. Rows are paired as a pass-through when money comes
- * in and the same amount leaves within a few days, like a $1,000 credit
- * followed by a $1,000 Zelle. Each row is used in at most one pair.
+ * in and the same amount leaves within a few days to another account of
+ * yours, like a deposit sent straight on to a brokerage. Each row is used in at most one pair.
  */
 export function detectTransfers(rows: TxFacts[], held: HeldAccount[] = []): Map<number, Verdict> {
   const out = new Map<number, Verdict>();

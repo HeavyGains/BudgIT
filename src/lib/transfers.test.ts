@@ -39,7 +39,7 @@ describe("ruleFor", () => {
 describe("detectTransfers", () => {
   it("pairs money in with the same amount going back out within 3 days", () => {
     const credit = tx("2026-11-05", "Miscellaneous Credit", "OTHER", 1000);
-    const zelle = tx("2026-11-05", "Zelle® Payment to Jeremy", "ZELLE", -1000);
+    const zelle = tx("2026-11-05", "GM Financial", "DIRECT_PAY", -1000);
     const rent = tx("2026-06-02", "Haven Properties", "DIRECT_PAY", -800);
     const check = tx("2026-06-04", "Mobile Check Deposit", "CHECK_DEPOSIT", 800);
     const late = tx("2026-05-01", "Miscellaneous Credit", "OTHER", 500);
@@ -51,6 +51,14 @@ describe("detectTransfers", () => {
     expect(v.get(rent.id)?.flow).toBe("normal");
     expect(v.get(check.id)?.flow).toBe("normal");
     expect(v.get(late.id)?.flow).toBe("normal");
+  });
+
+  it("never pairs a payment to a person: Zelle and P2P are real spending", () => {
+    const credit = tx("2026-11-05", "Miscellaneous Credit", "OTHER", 1000);
+    const zelle = tx("2026-11-05", "Zelle® Payment to Jeremy", "ZELLE", -1000);
+    const p2p = tx("2026-11-06", "Nathan", "P2P", -1000);
+    const v = detectTransfers([credit, zelle, p2p]);
+    expect([...v.values()].every((x) => x.flow === "normal")).toBe(true);
   });
 
   it("ignores paychecks, card refunds and small amounts", () => {
@@ -66,8 +74,8 @@ describe("detectTransfers", () => {
 
   it("uses each row in only one pair", () => {
     const a = tx("2026-02-01", "Miscellaneous Credit", "OTHER", 300);
-    const b = tx("2026-02-01", "P2P out", "P2P", -300);
-    const c = tx("2026-02-02", "P2P out again", "P2P", -300);
+    const b = tx("2026-02-01", "To brokerage", "DIRECT_PAY", -300);
+    const c = tx("2026-02-02", "To brokerage again", "DIRECT_PAY", -300);
     const v = detectTransfers([a, b, c]);
     expect(v.get(b.id)?.pairId).toBe(a.id);
     expect(v.get(c.id)?.flow).toBe("normal");
