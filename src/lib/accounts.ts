@@ -5,6 +5,8 @@ export const ACCOUNT_KINDS = {
   credit_card: { label: "Credit card", group: "flow" },
   cash: { label: "Cash on hand", group: "held" },
   retirement: { label: "401(k) or retirement", group: "held" },
+  crypto: { label: "Crypto", group: "held" },
+  stocks: { label: "Stocks", group: "held" },
   elsewhere: { label: "Money elsewhere", group: "held" },
   other: { label: "Other holding", group: "held" },
 } as const;
@@ -18,6 +20,11 @@ export function isAccountKind(value: unknown): value is AccountKind {
 /** Cash-flow accounts are forecast from imports. The rest are balance-only. */
 export function isBalanceOnly(kind: AccountKind): boolean {
   return ACCOUNT_KINDS[kind].group === "held";
+}
+
+/** Crypto and stock accounts hold quantities, valued at live prices. */
+export function isPriced(kind: AccountKind): kind is "crypto" | "stocks" {
+  return kind === "crypto" || kind === "stocks";
 }
 
 /**
