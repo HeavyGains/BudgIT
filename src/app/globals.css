@@ -281,16 +281,28 @@ button { font: inherit; color: inherit; }
 .totals dd { margin: 0; text-align: right; }
 .account-group { display: grid; gap: 8px; }
 .account-group > h2 { font-size: 1rem; color: var(--text-muted); font-weight: 600; }
-.account { display: grid; gap: 4px; padding: 12px 14px; }
-.account-actions { display: flex; flex-wrap: wrap; gap: 0 20px; }
-.account-actions > details[open] { flex-basis: 100%; }
-.account-actions summary { font-size: 0.9375rem; min-height: 28px; }
+/* One row: name, balance, then Update and Edit. An opened panel drops below. */
+.account {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center; gap: 4px 6px; padding: 10px 12px;
+}
+.account-actions { display: contents; }
+.account-actions > details[open] { grid-column: 1 / -1; order: 1; }
+.chip {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 999px; font-size: 0.875rem; list-style: none;
+}
+.chip::-webkit-details-marker { display: none; }
+details[open] > .chip { background: var(--surface-2); }
 .totals { padding: 14px 16px; }
 .total-amount { line-height: 1.2; }
-.account-head { display: flex; justify-content: space-between; gap: 12px; }
-.account-head h3 { font-size: 1.0625rem; }
-.account-balance { display: grid; justify-items: end; font-size: 1.125rem; font-weight: 600; white-space: nowrap; }
-.account-balance small { font-weight: 400; }
+.account-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
+.account-head > div:first-child { min-width: 0; }
+.account-head h3, .account-head p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-head h3 { font-size: 1rem; }
+.account-head p { font-size: 0.8125rem; }
+.account-balance { display: grid; justify-items: end; font-size: 1rem; line-height: 1.25; font-weight: 600; white-space: nowrap; }
+.account-balance small { font-weight: 400; font-size: 0.75rem; }
 details > summary { cursor: pointer; color: var(--primary); font-weight: 600; min-height: 32px; }
 .add-account { padding: 12px 14px; }
 .add-account > summary { font-size: 1.0625rem; }
