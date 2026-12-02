@@ -30,6 +30,12 @@ describe("ruleFor", () => {
     expect(ruleFor(tx("2026-01-01", "SHELL OIL 123", "DEBIT_CARD", -40))).toBeNull();
     expect(ruleFor(tx("2026-01-01", "LOCKHEED MARTIN", "DIRECT_DEPOSIT", 2547.31))).toBeNull();
     expect(ruleFor(tx("2026-01-01", "Interest earned", "INTEREST_EARNED", 1.2))).toBeNull();
+    // A 401(k) named after the employer must not turn paychecks into transfers.
+    const plan = [
+      { name: "Lockheed savings plan", institution: "Lockheed Martin", kind: "retirement" as const },
+      { name: "Lockheed stock", institution: "Lockheed", kind: "other" as const },
+    ];
+    expect(ruleFor(tx("2026-01-01", "LOCKHEED MARTIN", "DIRECT_DEPOSIT", 2547.31), plan)).toBeNull();
     // A generic word in an account name must not match everything.
     const held = [{ name: "Credit union", institution: "SoFi", kind: "elsewhere" as const }];
     expect(ruleFor(tx("2026-01-01", "SOFI BANK, N.A", "DIRECT_PAY", -3000), held)).toBeNull();

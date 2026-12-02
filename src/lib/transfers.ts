@@ -49,8 +49,12 @@ export function ruleFor(tx: TxFacts, held: HeldAccount[] = []): string | null {
   if (d.includes("vault")) return into ? "To savings (Vault)" : "From savings (Vault)";
   if (tx.type === "CREDIT_CARD_DIRECT_PAYMENT" || /\bcc pay\b|credit card/.test(d)) return "Card payment";
   if (tx.type === "ATM") return into ? "ATM to Cash" : "Cash deposit";
+  // A paycheck or interest is income even when the payer's name matches
+  // one of your accounts, like an employer's 401(k) plan named after it.
+  if (tx.type === "DIRECT_DEPOSIT" || tx.type === "INTEREST_EARNED") return null;
   for (const account of held) {
-    if (account.kind === "cash") continue;
+    // 401(k) money moves through paystubs (PR 13), not checking.
+    if (account.kind === "cash" || account.kind === "retirement") continue;
     if (words(account).some((w) => d.startsWith(w) || d.includes(` ${w}`))) {
       return into ? `To ${account.name}` : `From ${account.name}`;
     }
