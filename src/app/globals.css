@@ -275,18 +275,24 @@ button { font: inherit; color: inherit; }
 /* ---------- Accounts ---------- */
 .notice { border-color: var(--negative); color: var(--negative); }
 .totals { display: grid; gap: 12px; }
-.total-amount { font-size: 2rem; font-weight: 600; }
+.total-amount { font-size: 1.75rem; font-weight: 600; }
 .totals dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
 .totals dt { color: var(--text-muted); }
 .totals dd { margin: 0; text-align: right; }
-.account-group { display: grid; gap: 10px; }
+.account-group { display: grid; gap: 8px; }
 .account-group > h2 { font-size: 1rem; color: var(--text-muted); font-weight: 600; }
-.account { display: grid; gap: 8px; }
+.account { display: grid; gap: 4px; padding: 12px 14px; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.account-actions > details[open] { flex-basis: 100%; }
+.account-actions summary { font-size: 0.9375rem; min-height: 28px; }
+.totals { padding: 14px 16px; }
+.total-amount { line-height: 1.2; }
 .account-head { display: flex; justify-content: space-between; gap: 12px; }
 .account-head h3 { font-size: 1.0625rem; }
 .account-balance { display: grid; justify-items: end; font-size: 1.125rem; font-weight: 600; white-space: nowrap; }
 .account-balance small { font-weight: 400; }
 details > summary { cursor: pointer; color: var(--primary); font-weight: 600; min-height: 32px; }
+.add-account { padding: 12px 14px; }
 .add-account > summary { font-size: 1.0625rem; }
 .form { display: grid; gap: 12px; margin-top: 10px; }
 .form label { display: grid; gap: 4px; font-weight: 500; }
