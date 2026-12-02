@@ -1,65 +1,205 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { desc, eq } from "drizzle-orm";
-import { EmptyState, Screen } from "@/components/Screen";
+import { and, asc, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
+import { Screen } from "@/components/Screen";
 import { getDb } from "@/db";
 import { accounts, imports, transactions } from "@/db/schema";
+import {
+  activeFilterCount,
+  amountMatch,
+  filterQuery,
+  likePattern,
+  PAGE_SIZE,
+  parseActivityFilter,
+  type ActivityFilter,
+} from "@/lib/activity-filter";
 import { formatCents } from "@/lib/money";
 
 export const metadata: Metadata = { title: "Activity" };
 export const dynamic = "force-dynamic";
 
-const SHOWN = 300;
-
 function day(iso: string) {
   return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ added?: string }> }) {
-  const { added } = await searchParams;
+function typeLabel(type: string) {
+  return type.replaceAll("_", " ").toLowerCase();
+}
+
+function conditions(f: ActivityFilter): SQL[] {
+  const size = sql`abs(${transactions.amountCents})`;
+  const out: SQL[] = [eq(accounts.archived, false)];
+  if (f.q) {
+    const words = sql`${transactions.description} like ${likePattern(f.q)} escape '\\'`;
+    const amount = amountMatch(f.q);
+    out.push(amount ? sql`(${words} or ${size} between ${amount.lo} and ${amount.hi})` : words);
+  }
+  if (f.accountId) out.push(eq(transactions.accountId, f.accountId));
+  if (f.type) out.push(eq(transactions.type, f.type));
+  if (f.dir === "in") out.push(sql`${transactions.amountCents} > 0`);
+  if (f.dir === "out") out.push(sql`${transactions.amountCents} < 0`);
+  if (f.from) out.push(gte(transactions.postedOn, f.from));
+  if (f.to) out.push(lte(transactions.postedOn, f.to));
+  if (f.minCents !== null) out.push(sql`${size} >= ${f.minCents}`);
+  if (f.maxCents !== null) out.push(sql`${size} <= ${f.maxCents}`);
+  return out;
+}
+
+type Params = Record<string, string | string[] | undefined>;
+
+export default async function ActivityPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const params = await searchParams;
+  const added = typeof params.added === "string" ? params.added : undefined;
+  const f = parseActivityFilter(params);
+  const where = and(...conditions(f));
   const db = await getDb();
-  const rows = await db
-    .select({ tx: transactions, account: accounts.name })
-    .from(transactions)
-    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-    .where(eq(accounts.archived, false))
-    .orderBy(desc(transactions.postedOn), desc(transactions.id))
-    .limit(SHOWN);
-  const files = await db
-    .select({ file: imports, account: accounts.name })
-    .from(imports)
-    .innerJoin(accounts, eq(accounts.id, imports.accountId))
-    .orderBy(desc(imports.id))
-    .limit(5);
+
+  const [rows, [summary], accountList, typeList, files] = await Promise.all([
+    db
+      .select({ tx: transactions, account: accounts.name })
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .where(where)
+      .orderBy(desc(transactions.postedOn), desc(transactions.id))
+      .limit(f.limit),
+    db
+      .select({
+        count: sql<number>`count(*)`,
+        inCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 then ${transactions.amountCents} end), 0)`,
+        outCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then ${transactions.amountCents} end), 0)`,
+      })
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .where(where),
+    db
+      .selectDistinct({ id: accounts.id, name: accounts.name })
+      .from(accounts)
+      .innerJoin(transactions, eq(transactions.accountId, accounts.id))
+      .where(eq(accounts.archived, false))
+      .orderBy(asc(accounts.name)),
+    db.selectDistinct({ type: transactions.type }).from(transactions).orderBy(asc(transactions.type)),
+    db
+      .select({ file: imports, account: accounts.name })
+      .from(imports)
+      .innerJoin(accounts, eq(accounts.id, imports.accountId))
+      .orderBy(desc(imports.id))
+      .limit(5),
+  ]);
+
+  const total = Number(summary.count);
+  const filtering = f.q !== "" || activeFilterCount(f) > 0;
+  const nothingImported = accountList.length === 0;
+  const extra = activeFilterCount(f);
+  const money = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
 
   return (
     <Screen title="Activity" intro="Every transaction across your accounts, newest first.">
       {added !== undefined && (
         <p className="card ok">Imported {added} new transaction{added === "1" ? "" : "s"}.</p>
       )}
-      {rows.length === 0 ? (
-        <EmptyState
-          title="No transactions yet"
-          body="Import your SoFi checking CSV from the + button and your transactions show up here. Search and filters follow."
-          pr="PR 4"
-        />
-      ) : (
-        <section className="card">
-          <ul className="tx-list">
-            {rows.map(({ tx, account }) => (
-              <li key={tx.id}>
-                <span className="muted">{day(tx.postedOn)}</span>
-                <span className="tx-desc">
-                  {tx.description}
-                  <small className="muted"> · {tx.type.replaceAll("_", " ").toLowerCase()} · {account}</small>
-                </span>
-                <span className={`amount ${tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(tx.amountCents)}</span>
-                <span className="amount muted tx-bal">{formatCents(tx.balanceCents)}</span>
-              </li>
-            ))}
-          </ul>
-          {rows.length === SHOWN && <p className="muted">Showing the newest {SHOWN}. Search and filters arrive in PR 4.</p>}
+      {nothingImported ? (
+        <section className="card empty">
+          <h2>No transactions yet</h2>
+          <p>Import your SoFi checking CSV from the + button and your transactions show up here.</p>
+          <Link href="/import">Import a file</Link>
         </section>
+      ) : (
+        <>
+          <form className="card activity-search" action="/activity" role="search">
+            <div className="search-row">
+              <label className="visually-hidden" htmlFor="q">Search</label>
+              <input id="q" name="q" type="search" defaultValue={f.q} placeholder="Vendor or amount, like Shell or 64.13" enterKeyHint="search" />
+              <button className="button button--primary" type="submit">Search</button>
+            </div>
+            <details className="filters">
+              <summary>Filters{extra > 0 ? ` (${extra})` : ""}</summary>
+              <div className="filter-grid">
+                <label>
+                  Account
+                  <select name="account" defaultValue={f.accountId ?? ""}>
+                    <option value="">All accounts</option>
+                    {accountList.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Type
+                  <select name="type" defaultValue={f.type ?? ""}>
+                    <option value="">All types</option>
+                    {typeList.map(({ type }) => (
+                      <option key={type} value={type}>{typeLabel(type)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  In or out
+                  <select name="dir" defaultValue={f.dir}>
+                    <option value="all">Both</option>
+                    <option value="out">Money out</option>
+                    <option value="in">Money in</option>
+                  </select>
+                </label>
+                <label>
+                  From
+                  <input name="from" type="date" defaultValue={f.from ?? ""} />
+                </label>
+                <label>
+                  To
+                  <input name="to" type="date" defaultValue={f.to ?? ""} />
+                </label>
+                <label>
+                  Amount at least
+                  <input name="min" inputMode="decimal" defaultValue={money(f.minCents)} placeholder="0.00" />
+                </label>
+                <label>
+                  Amount at most
+                  <input name="max" inputMode="decimal" defaultValue={money(f.maxCents)} placeholder="0.00" />
+                </label>
+              </div>
+              <div className="filter-actions">
+                <button className="button" type="submit">Apply</button>
+                {filtering && <Link href="/activity">Clear all</Link>}
+              </div>
+            </details>
+          </form>
+
+          <section className="card">
+            <p className="tx-summary">
+              <span>
+                {total.toLocaleString("en-US")} transaction{total === 1 ? "" : "s"}
+                {filtering && <> match{total === 1 ? "es" : ""}</>}
+              </span>
+              {Number(summary.inCents) > 0 && <span className="amount amount--in">+{formatCents(Number(summary.inCents))}</span>}
+              {Number(summary.outCents) < 0 && <span className="amount amount--out">{formatCents(Number(summary.outCents))}</span>}
+            </p>
+            {rows.length === 0 ? (
+              <p className="muted">Nothing matches. Try fewer words or <Link href="/activity">clear the filters</Link>.</p>
+            ) : (
+              <ul className="tx-list">
+                {rows.map(({ tx, account }) => (
+                  <li key={tx.id}>
+                    <span className="muted">{day(tx.postedOn)}</span>
+                    <span className="tx-desc">
+                      {tx.description}
+                      <small className="muted"> · {typeLabel(tx.type)} · {account}</small>
+                    </span>
+                    <span className={`amount ${tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(tx.amountCents)}</span>
+                    <span className="amount muted tx-bal">{formatCents(tx.balanceCents)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {rows.length < total && (
+              <p className="tx-more">
+                <span className="muted">Showing {rows.length.toLocaleString("en-US")} of {total.toLocaleString("en-US")}.</span>
+                <Link href={`/activity${filterQuery(f, { limit: f.limit + PAGE_SIZE })}`} scroll={false}>
+                  Show {Math.min(PAGE_SIZE, total - rows.length)} more
+                </Link>
+              </p>
+            )}
+          </section>
+        </>
       )}
       {files.length > 0 && (
         <section className="card">
