@@ -95,6 +95,14 @@ export const transactions = sqliteTable(
     amountCents: integer("amount_cents").notNull(),
     balanceCents: integer("balance_cents").notNull(),
     dedupeKey: text("dedupe_key").notNull(),
+    /** "transfer" is kept out of spending and income. Null until checked. */
+    flow: text("flow").$type<"normal" | "transfer">(),
+    /** Why it is a transfer, like "Card payment" or "Pass-through out". */
+    flowNote: text("flow_note"),
+    /** True once you changed it yourself, so detection leaves it alone. */
+    flowByUser: integer("flow_by_user", { mode: "boolean" }).notNull().default(false),
+    /** The other half of a pass-through pair. */
+    pairId: integer("pair_id"),
     createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
   },
   (t) => [

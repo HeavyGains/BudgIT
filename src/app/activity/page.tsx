@@ -14,6 +14,8 @@ import {
   type ActivityFilter,
 } from "@/lib/activity-filter";
 import { formatCents } from "@/lib/money";
+import { refreshTransfers } from "@/lib/transfers-db";
+import { toggleTransfer } from "./actions";
 
 export const metadata: Metadata = { title: "Activity" };
 export const dynamic = "force-dynamic";
@@ -38,6 +40,8 @@ function conditions(f: ActivityFilter): SQL[] {
   if (f.type) out.push(eq(transactions.type, f.type));
   if (f.dir === "in") out.push(sql`${transactions.amountCents} > 0`);
   if (f.dir === "out") out.push(sql`${transactions.amountCents} < 0`);
+  if (f.show === "money") out.push(sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`);
+  if (f.show === "transfers") out.push(eq(transactions.flow, "transfer"));
   if (f.from) out.push(gte(transactions.postedOn, f.from));
   if (f.to) out.push(lte(transactions.postedOn, f.to));
   if (f.minCents !== null) out.push(sql`${size} >= ${f.minCents}`);
@@ -47,12 +51,15 @@ function conditions(f: ActivityFilter): SQL[] {
 
 type Params = Record<string, string | string[] | undefined>;
 
+const notTransfer = sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`;
+
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const added = typeof params.added === "string" ? params.added : undefined;
   const f = parseActivityFilter(params);
   const where = and(...conditions(f));
   const db = await getDb();
+  await refreshTransfers(db);
 
   const [rows, [summary], accountList, typeList, files] = await Promise.all([
     db
@@ -65,8 +72,10 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     db
       .select({
         count: sql<number>`count(*)`,
-        inCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 then ${transactions.amountCents} end), 0)`,
-        outCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 then ${transactions.amountCents} end), 0)`,
+        // Transfers move money between your own accounts, so they are not totalled.
+        inCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 and ${notTransfer} then ${transactions.amountCents} end), 0)`,
+        outCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 and ${notTransfer} then ${transactions.amountCents} end), 0)`,
+        transfers: sql<number>`coalesce(sum(case when ${transactions.flow} = 'transfer' then 1 end), 0)`,
       })
       .from(transactions)
       .innerJoin(accounts, eq(accounts.id, transactions.accountId))
@@ -87,6 +96,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   ]);
 
   const total = Number(summary.count);
+  const transferCount = Number(summary.transfers);
   const filtering = f.q !== "" || activeFilterCount(f) > 0;
   const nothingImported = accountList.length === 0;
   const extra = activeFilterCount(f);
@@ -141,6 +151,14 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   </select>
                 </label>
                 <label>
+                  Show
+                  <select name="show" defaultValue={f.show}>
+                    <option value="all">Everything</option>
+                    <option value="money">Spending and income only</option>
+                    <option value="transfers">Transfers only</option>
+                  </select>
+                </label>
+                <label>
                   From
                   <input name="from" type="date" defaultValue={f.from ?? ""} />
                 </label>
@@ -173,6 +191,12 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
               {Number(summary.inCents) > 0 && <span className="amount amount--in">+{formatCents(Number(summary.inCents))}</span>}
               {Number(summary.outCents) < 0 && <span className="amount amount--out">{formatCents(Number(summary.outCents))}</span>}
             </p>
+            {transferCount > 0 && f.show !== "transfers" && (
+              <p className="tx-note muted">
+                Totals leave out {transferCount.toLocaleString("en-US")} transfer{transferCount === 1 ? "" : "s"} between your accounts.{" "}
+                <Link href={`/activity${filterQuery(f, { show: "transfers", limit: PAGE_SIZE })}`}>See them</Link>
+              </p>
+            )}
             {rows.length === 0 ? (
               <p className="muted">Nothing matches. Try fewer words or <Link href="/activity">clear the filters</Link>.</p>
             ) : (
@@ -181,10 +205,22 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   <li key={tx.id}>
                     <span className="muted">{day(tx.postedOn)}</span>
                     <span className="tx-desc">
+                      <form action={toggleTransfer} className="tx-flow">
+                        <input type="hidden" name="id" value={tx.id} />
+                        {tx.flow === "transfer" ? (
+                          <button className="chip chip--transfer" name="transfer" value="0" title="Tap to count this as spending or income">
+                            ⇄ {tx.flowNote ?? "Transfer"}
+                          </button>
+                        ) : (
+                          <button className="chip chip--ghost" name="transfer" value="1" title="Mark as a transfer between your accounts" aria-label="Mark as transfer">
+                            ⇄
+                          </button>
+                        )}
+                      </form>
                       {tx.description}
                       <small className="muted"> · {typeLabel(tx.type)} · {account}</small>
                     </span>
-                    <span className={`amount ${tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(tx.amountCents)}</span>
+                    <span className={`amount ${tx.flow === "transfer" ? "muted" : tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(tx.amountCents)}</span>
                     <span className="amount muted tx-bal">{formatCents(tx.balanceCents)}</span>
                   </li>
                 ))}

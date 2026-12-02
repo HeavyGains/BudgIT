@@ -5,7 +5,7 @@ describe("parseActivityFilter", () => {
   it("defaults to everything", () => {
     const f = parseActivityFilter({});
     expect(f).toEqual({
-      q: "", accountId: null, type: null, dir: "all", from: null, to: null,
+      q: "", accountId: null, type: null, dir: "all", show: "all", from: null, to: null,
       minCents: null, maxCents: null, limit: PAGE_SIZE,
     });
     expect(activeFilterCount(f)).toBe(0);
