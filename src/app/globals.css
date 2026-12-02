@@ -296,8 +296,9 @@ details > summary { cursor: pointer; color: var(--primary); font-weight: 600; mi
   background: var(--surface); color: var(--text); font: inherit;
 }
 .form input[inputmode="decimal"] { font-family: var(--font-num); }
-.form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.button--quiet { border-color: transparent; background: transparent; color: var(--text-muted); }
+.remove { margin-top: 12px; }
+.remove > summary { color: var(--negative); }
+.button--danger { border-color: var(--negative); color: var(--negative); background: transparent; }
 .form:has(option[value="checking"]:not(:checked)) .only-checking,
 .form:has(option[value="credit_card"]:not(:checked)) .only-card { display: none; }
 .history { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }

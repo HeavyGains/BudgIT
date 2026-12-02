@@ -228,13 +228,19 @@ function AccountCard({ account, history }: { account: Account; history: Balance[
               <input name="dueDay" inputMode="numeric" defaultValue={account.dueDay ?? ""} />
             </label>
           )}
-          <div className="form-actions">
-            <button className="button button--primary">Save changes</button>
-            <button className="button button--quiet" formAction={archiveAccount} formNoValidate>
-              Remove account
-            </button>
-          </div>
+          <button className="button button--primary">Save changes</button>
         </form>
+        <details className="remove">
+          <summary>Remove account</summary>
+          <form action={archiveAccount} className="form">
+            <input type="hidden" name="id" value={account.id} />
+            <p className="muted">
+              {account.name} and its balance history will be hidden from
+              BudgIT. Are you sure?
+            </p>
+            <button className="button button--danger">Yes, remove {account.name}</button>
+          </form>
+        </details>
       </details>
     </article>
   );
