@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 
@@ -8,7 +9,7 @@ type Variant = "fab" | "sidebar";
 /**
  * The plus button: Import and Add expected expense. On the phone it floats
  * above the tab bar; on desktop it sits at the top of the sidebar.
- * Both actions arrive in later PRs, so they are shown but disabled.
+ * Add expected expense arrives in a later PR, so it is shown but disabled.
  */
 export function AddMenu({ variant }: { variant: Variant }) {
   const [open, setOpen] = useState(false);
@@ -51,13 +52,13 @@ export function AddMenu({ variant }: { variant: Variant }) {
       </button>
       {open && (
         <div id={menuId} className="add-popover" role="group" aria-label="Add">
-          <button type="button" className="add-item" disabled>
+          <Link href="/import" className="add-item" onClick={() => setOpen(false)}>
             <Icon name="upload" />
             <span>
               <strong>Import</strong>
-              <small>Bank CSV, coming in PR 3</small>
+              <small>SoFi checking or savings CSV</small>
             </span>
-          </button>
+          </Link>
           <button type="button" className="add-item" disabled>
             <Icon name="receipt" />
             <span>

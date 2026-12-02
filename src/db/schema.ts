@@ -56,3 +56,52 @@ export const positions = sqliteTable(
 export type Account = typeof accounts.$inferSelect;
 export type Balance = typeof balances.$inferSelect;
 export type Position = typeof positions.$inferSelect;
+
+/** One CSV file brought in. The hash stops the same file going in twice. */
+export const imports = sqliteTable(
+  "imports",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    fileName: text("file_name").notNull(),
+    fileHash: text("file_hash").notNull(),
+    rowCount: integer("row_count").notNull(),
+    addedCount: integer("added_count").notNull(),
+    firstDate: text("first_date"),
+    lastDate: text("last_date"),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [uniqueIndex("imports_account_hash").on(t.accountId, t.fileHash)],
+);
+
+/**
+ * A posted bank transaction. Rows are inserted oldest first, so a higher
+ * id is later on the same day. The dedupe key keeps overlapping exports
+ * from adding a row twice.
+ */
+export const transactions = sqliteTable(
+  "transactions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    importId: integer("import_id").references(() => imports.id, { onDelete: "set null" }),
+    postedOn: text("posted_on").notNull(),
+    description: text("description").notNull(),
+    type: text("type").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    balanceCents: integer("balance_cents").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [
+    uniqueIndex("transactions_account_key").on(t.accountId, t.dedupeKey),
+    index("transactions_account_date").on(t.accountId, t.postedOn),
+  ],
+);
+
+export type Import = typeof imports.$inferSelect;
+export type Transaction = typeof transactions.$inferSelect;

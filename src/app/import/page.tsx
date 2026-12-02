@@ -1,0 +1,37 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { Screen } from "@/components/Screen";
+import { getDb } from "@/db";
+import { accounts } from "@/db/schema";
+import { ImportForm } from "./ImportForm";
+
+export const metadata: Metadata = { title: "Import" };
+export const dynamic = "force-dynamic";
+
+export default async function ImportPage() {
+  const db = await getDb();
+  const targets = await db
+    .select({ id: accounts.id, name: accounts.name })
+    .from(accounts)
+    .where(and(eq(accounts.archived, false), inArray(accounts.kind, ["checking", "savings"])))
+    .orderBy(asc(accounts.id));
+
+  return (
+    <Screen
+      title="Import"
+      intro="Pick a SoFi checking or savings CSV. You see a preview first, and only transactions BudgIT has not seen are added."
+    >
+      {targets.length === 0 ? (
+        <section className="card empty">
+          <h2>Add a checking account first</h2>
+          <p>
+            Imports go into a checking or savings account. <Link href="/accounts">Add one on Accounts</Link>.
+          </p>
+        </section>
+      ) : (
+        <ImportForm accounts={targets} />
+      )}
+    </Screen>
+  );
+}

@@ -91,7 +91,7 @@ export default async function AccountsPage({
   return (
     <Screen
       title="Accounts"
-      intro="Checking, savings and the card get their balances from imports starting in PR 3. Holdings are balances you type in, and crypto and stocks are valued at current prices."
+      intro="Checking and savings get their balances from imports (+ then Import). The card follows in PR 8. Holdings are balances you type in, and crypto and stocks are valued at current prices."
     >
       {error && (
         <p className="card notice" role="alert">
