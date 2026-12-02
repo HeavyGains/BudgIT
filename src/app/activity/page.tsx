@@ -24,6 +24,12 @@ function day(iso: string) {
   return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
+/** "2026-11-22" -> "11/22/26", for the phone. */
+function shortDay(iso: string) {
+  const [y, m, d] = iso.split("-");
+  return `${Number(m)}/${Number(d)}/${y.slice(2)}`;
+}
+
 function typeLabel(type: string) {
   return type.replaceAll("_", " ").toLowerCase();
 }
@@ -203,13 +209,13 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
               <ul className="tx-list">
                 {rows.map(({ tx, account }) => (
                   <li key={tx.id}>
-                    <span className="muted">{day(tx.postedOn)}</span>
+                    <span className="muted"><span className="d-long">{day(tx.postedOn)}</span><span className="d-short">{shortDay(tx.postedOn)}</span></span>
                     <span className="tx-desc">
                       <form action={toggleTransfer} className="tx-flow">
                         <input type="hidden" name="id" value={tx.id} />
                         {tx.flow === "transfer" ? (
                           <button className="chip chip--transfer" name="transfer" value="0" title="Tap to count this as spending or income">
-                            ⇄ {tx.flowNote ?? "Transfer"}
+                            ⇄<span className="chip-text"> {tx.flowNote ?? "Transfer"}</span>
                           </button>
                         ) : (
                           <button className="chip chip--ghost" name="transfer" value="1" title="Mark as a transfer between your accounts" aria-label="Mark as transfer">
@@ -218,7 +224,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                         )}
                         {tx.flowByUser && (
                           <button className="chip chip--undo" name="transfer" value="auto" title="Undo your change and let BudgIT decide again">
-                            ↺ Undo
+                            ↺<span className="chip-text"> Undo</span>
                           </button>
                         )}
                       </form>
