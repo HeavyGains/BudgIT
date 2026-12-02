@@ -156,8 +156,8 @@ export default async function AccountsPage({
             <input name="name" required placeholder="SoFi Checking" />
           </label>
           <label>
-            Bank or place <small>(optional)</small>
-            <input name="institution" placeholder="SoFi" />
+            Bank, exchange or wallet <small>(optional)</small>
+            <input name="institution" placeholder="SoFi, Coinbase, Tangem" />
           </label>
           <label className="only-checking">
             Safety buffer <small>(checking never drops below this)</small>
@@ -230,22 +230,6 @@ function AccountCard({
       {priced ? (
         <details>
           <summary className="chip">Update</summary>
-          {positions.length > 0 && (
-            <ul className="history">
-              {positions.map((p) => {
-                const price = prices.get(p.symbol);
-                return (
-                  <li key={p.id}>
-                    <span>
-                      {p.quantity} {p.symbol}
-                      {price !== undefined && <> @ <Money cents={Math.round(price * 100)} /></>}
-                    </span>
-                    {price === undefined ? <span className="warn">No price</span> : <Money cents={valueCents(p.quantity, price)} />}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
           <form action={setPosition} className="form form--inline">
             <input type="hidden" name="id" value={account.id} />
             <label>
@@ -296,7 +280,7 @@ function AccountCard({
             <input name="name" required defaultValue={account.name} />
           </label>
           <label>
-            Bank or place
+            {priced ? "Exchange or wallet" : "Bank or place"}
             <input name="institution" defaultValue={account.institution ?? ""} />
           </label>
           {account.kind === "checking" && (
@@ -330,6 +314,22 @@ function AccountCard({
         </details>
       </details>
       </div>
+      {priced && positions.length > 0 && (
+        <ul className="coins">
+          {positions.map((p) => {
+            const price = prices.get(p.symbol);
+            return (
+              <li key={p.id}>
+                <span>
+                  <b>{p.symbol}</b> {p.quantity}
+                  {price !== undefined && <small> @ <Money cents={Math.round(price * 100)} /></small>}
+                </span>
+                {price === undefined ? <span className="warn">No price</span> : <Money cents={valueCents(p.quantity, price)} />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </article>
   );
 }
