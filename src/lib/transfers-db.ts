@@ -47,11 +47,22 @@ export async function refreshTransfers(db: Db): Promise<number> {
 
 /** You marked a row yourself. A pass-through pair changes together. */
 export async function setTransfer(db: Db, id: number, transfer: boolean) {
-  const [row] = await db.select({ pairId: transactions.pairId }).from(transactions).where(eq(transactions.id, id));
-  if (!row) return;
-  const ids = row.pairId ? [id, row.pairId] : [id];
+  const ids = await withPair(db, id);
+  // pairId is kept so "Undo" can put both halves back.
   await db
     .update(transactions)
-    .set(transfer ? { flow: "transfer", flowNote: "Marked by you", flowByUser: true, pairId: null } : { flow: "normal", flowNote: null, flowByUser: true, pairId: null })
+    .set(transfer ? { flow: "transfer", flowNote: "Marked by you", flowByUser: true } : { flow: "normal", flowNote: null, flowByUser: true })
     .where(inArray(transactions.id, ids));
+}
+
+/** Undo your change: hand the row (and its pair) back to automatic detection. */
+export async function resetTransfer(db: Db, id: number) {
+  await db.update(transactions).set({ flowByUser: false, flow: null }).where(inArray(transactions.id, await withPair(db, id)));
+  await refreshTransfers(db);
+}
+
+async function withPair(db: Db, id: number): Promise<number[]> {
+  const [row] = await db.select({ pairId: transactions.pairId }).from(transactions).where(eq(transactions.id, id));
+  if (!row) return [];
+  return row.pairId ? [id, row.pairId] : [id];
 }

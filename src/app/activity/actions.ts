@@ -2,12 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
-import { setTransfer } from "@/lib/transfers-db";
+import { resetTransfer, setTransfer } from "@/lib/transfers-db";
 
-/** The button on an Activity row: count it as a transfer, or as spending again. */
+/** The buttons on an Activity row: transfer, spending, or undo back to automatic. */
 export async function toggleTransfer(form: FormData) {
   const id = Number(form.get("id"));
   if (!Number.isInteger(id) || id <= 0) return;
-  await setTransfer(await getDb(), id, form.get("transfer") === "1");
+  const db = await getDb();
+  const choice = form.get("transfer");
+  if (choice === "auto") await resetTransfer(db, id);
+  else await setTransfer(db, id, choice === "1");
   revalidatePath("/activity");
 }

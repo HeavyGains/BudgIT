@@ -216,6 +216,11 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                             ⇄
                           </button>
                         )}
+                        {tx.flowByUser && (
+                          <button className="chip chip--undo" name="transfer" value="auto" title="Undo your change and let BudgIT decide again">
+                            ↺ Undo
+                          </button>
+                        )}
                       </form>
                       {tx.description}
                       <small className="muted"> · {typeLabel(tx.type)} · {account}</small>
