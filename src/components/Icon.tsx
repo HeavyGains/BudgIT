@@ -16,6 +16,7 @@ const PATHS = {
   moon: "M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z",
   monitor: "M3 4h18v12H3zM8 20h8M12 16v4",
   chevron: "M9 6l6 6-6 6",
+  wallet: "M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zM16 14.5h.01",
 } as const;
 
 export type IconName = keyof typeof PATHS;
