@@ -174,8 +174,9 @@ function AccountCard({ account, history }: { account: Account; history: Balance[
         </div>
       </header>
 
+      <div className="account-actions">
       <details>
-        <summary>Update balance</summary>
+        <summary className="chip">Update</summary>
         <form action={recordBalance} className="form form--inline">
           <input type="hidden" name="id" value={account.id} />
           <label>
@@ -201,7 +202,7 @@ function AccountCard({ account, history }: { account: Account; history: Balance[
       </details>
 
       <details>
-        <summary>Edit</summary>
+        <summary className="chip">Edit</summary>
         <form action={updateAccount} className="form">
           <input type="hidden" name="id" value={account.id} />
           <label>
@@ -242,6 +243,7 @@ function AccountCard({ account, history }: { account: Account; history: Balance[
           </form>
         </details>
       </details>
+      </div>
     </article>
   );
 }

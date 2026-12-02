@@ -275,18 +275,37 @@ button { font: inherit; color: inherit; }
 /* ---------- Accounts ---------- */
 .notice { border-color: var(--negative); color: var(--negative); }
 .totals { display: grid; gap: 12px; }
-.total-amount { font-size: 2rem; font-weight: 600; }
+.total-amount { font-size: 1.75rem; font-weight: 600; }
 .totals dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
 .totals dt { color: var(--text-muted); }
 .totals dd { margin: 0; text-align: right; }
-.account-group { display: grid; gap: 10px; }
+.account-group { display: grid; gap: 8px; }
 .account-group > h2 { font-size: 1rem; color: var(--text-muted); font-weight: 600; }
-.account { display: grid; gap: 8px; }
-.account-head { display: flex; justify-content: space-between; gap: 12px; }
-.account-head h3 { font-size: 1.0625rem; }
-.account-balance { display: grid; justify-items: end; font-size: 1.125rem; font-weight: 600; white-space: nowrap; }
-.account-balance small { font-weight: 400; }
+/* One row: name, balance, then Update and Edit. An opened panel drops below. */
+.account {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 3px 8px; padding: 10px 12px;
+}
+.account-head { grid-row: span 2; }
+.account-actions { display: contents; }
+.account-actions > details[open] { grid-column: 1 / -1; order: 1; }
+.chip {
+  display: flex; align-items: center; justify-content: center; min-height: 24px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 999px; font-size: 0.75rem; list-style: none;
+}
+.chip::-webkit-details-marker { display: none; }
+details[open] > .chip { background: var(--surface-2); width: fit-content; }
+.totals { padding: 14px 16px; }
+.total-amount { line-height: 1.2; }
+.account-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
+.account-head > div:first-child { min-width: 0; }
+.account-head h3, .account-head p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-head h3 { font-size: 1rem; }
+.account-head p { font-size: 0.8125rem; }
+.account-balance { display: grid; justify-items: end; font-size: 1rem; line-height: 1.25; font-weight: 600; white-space: nowrap; }
+.account-balance small { font-weight: 400; font-size: 0.75rem; }
 details > summary { cursor: pointer; color: var(--primary); font-weight: 600; min-height: 32px; }
+.add-account { padding: 12px 14px; }
 .add-account > summary { font-size: 1.0625rem; }
 .form { display: grid; gap: 12px; margin-top: 10px; }
 .form label { display: grid; gap: 4px; font-weight: 500; }
