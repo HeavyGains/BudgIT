@@ -151,14 +151,28 @@ export default async function AccountsPage({
               ))}
             </select>
           </label>
-          <label>
+          <label className="not-priced">
             Name
-            <input name="name" required placeholder="SoFi Checking" />
+            <input name="name" placeholder="SoFi Checking" />
           </label>
-          <label>
-            Bank, exchange or wallet <small>(optional)</small>
-            <input name="institution" placeholder="SoFi, Coinbase, Tangem" />
+          <label className="not-priced">
+            Bank or place <small>(optional)</small>
+            <input name="institution" placeholder="SoFi" />
           </label>
+          <label className="only-priced">
+            Exchange, wallet or brokerage
+            <input name="place" placeholder="Coinbase, Kraken, Tangem, Fidelity" />
+          </label>
+          <fieldset className="only-priced coin-rows">
+            <legend>Coins or tickers, and how many you hold</legend>
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i}>
+                <input name={`symbol${i}`} aria-label={`Symbol ${i + 1}`} autoCapitalize="characters" placeholder={["BTC", "ETH", "SOL", ""][i]} />
+                <input name={`quantity${i}`} aria-label={`How many ${i + 1}`} inputMode="decimal" placeholder={["0.05", "1.2", "10", ""][i]} />
+              </div>
+            ))}
+            <small>Add more later with Update.</small>
+          </fieldset>
           <label className="only-checking">
             Safety buffer <small>(checking never drops below this)</small>
             <input name="buffer" inputMode="decimal" placeholder="500" />
@@ -276,13 +290,15 @@ function AccountCard({
         <form action={updateAccount} className="form">
           <input type="hidden" name="id" value={account.id} />
           <label>
-            Name
+            {priced ? "Exchange, wallet or brokerage" : "Name"}
             <input name="name" required defaultValue={account.name} />
           </label>
-          <label>
-            {priced ? "Exchange or wallet" : "Bank or place"}
-            <input name="institution" defaultValue={account.institution ?? ""} />
-          </label>
+          {!priced && (
+            <label>
+              Bank or place
+              <input name="institution" defaultValue={account.institution ?? ""} />
+            </label>
+          )}
           {account.kind === "checking" && (
             <label>
               Safety buffer

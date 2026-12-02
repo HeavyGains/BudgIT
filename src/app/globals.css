@@ -305,6 +305,9 @@ details[open] > .chip { background: var(--surface-2); width: fit-content; }
 .account-balance { display: grid; justify-items: end; font-size: 1rem; line-height: 1.25; font-weight: 600; white-space: nowrap; }
 .account-balance small { font-weight: 400; font-size: 0.75rem; }
 .warn { color: var(--warning); }
+.coin-rows { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.coin-rows legend { font-weight: 500; margin-bottom: 4px; padding: 0; }
+.coin-rows div { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .coins {
   grid-column: 1 / -1; list-style: none; margin: 4px 0 0; padding: 6px 0 0;
   border-top: 1px solid var(--border); display: grid; gap: 2px; font-size: 0.875rem;
@@ -325,6 +328,7 @@ details > summary { cursor: pointer; color: var(--primary); font-weight: 600; mi
 .remove { margin-top: 12px; }
 .remove > summary { color: var(--negative); }
 .button--danger { border-color: var(--negative); color: var(--negative); background: transparent; }
+.form:has(option[value="crypto"]:not(:checked)):has(option[value="stocks"]:not(:checked)) .only-priced,
 .form:has(option[value="crypto"]:checked) .not-priced,
 .form:has(option[value="stocks"]:checked) .not-priced,
 .form:has(option[value="checking"]:not(:checked)) .only-checking,

@@ -53,14 +53,33 @@ function done(): never {
   redirect("/accounts");
 }
 
+/** The coin or ticker rows filled in on the Add form. */
+function coinRows(form: FormData) {
+  const rows: { symbol: string; quantity: string }[] = [];
+  for (let i = 0; form.has(`symbol${i}`); i++) {
+    const rawSymbol = text(form, `symbol${i}`);
+    const rawQuantity = text(form, `quantity${i}`);
+    if (!rawSymbol && !rawQuantity) continue;
+    const symbol = parseSymbol(rawSymbol);
+    const quantity = parseQuantity(rawQuantity);
+    if (!symbol) fail(`Row ${i + 1}: enter a symbol like BTC or VTI.`);
+    if (quantity === null) fail(`Row ${i + 1}: enter how many ${symbol} you hold.`);
+    if (Number(quantity) > 0) rows.push({ symbol, quantity });
+  }
+  return rows;
+}
+
 export async function addAccount(form: FormData) {
-  const name = text(form, "name");
   const kind = text(form, "kind");
-  if (!name) fail("Give the account a name.");
   if (!isAccountKind(kind)) fail("Pick what kind of account it is.");
+  const priced = isPriced(kind);
+  // Crypto and stocks are named after the exchange, wallet or brokerage.
+  const name = priced ? text(form, "place") : text(form, "name");
+  if (!name) fail(priced ? "Enter the exchange, wallet or brokerage." : "Give the account a name.");
+  const coins = priced ? coinRows(form) : [];
   const buffer = kind === "checking" ? optionalCents(form, "buffer", "Buffer") : null;
   const due = kind === "credit_card" ? dueDay(form) : null;
-  const balance = isPriced(kind) ? null : optionalCents(form, "balance", "Balance");
+  const balance = priced ? null : optionalCents(form, "balance", "Balance");
   const asOf = date(form);
 
   const db = await getDb();
@@ -70,13 +89,22 @@ export async function addAccount(form: FormData) {
       .values({
         name,
         kind,
-        institution: text(form, "institution") || null,
+        institution: priced ? null : text(form, "institution") || null,
         bufferCents: buffer,
         dueDay: due,
       })
       .returning({ id: accounts.id });
     if (balance !== null) {
       await tx.insert(balances).values({ accountId: row.id, asOf, balanceCents: balance });
+    }
+    for (const coin of coins) {
+      await tx
+        .insert(positions)
+        .values({ accountId: row.id, ...coin })
+        .onConflictDoUpdate({
+          target: [positions.accountId, positions.symbol],
+          set: { quantity: coin.quantity },
+        });
     }
   });
   done();
