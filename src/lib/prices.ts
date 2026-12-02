@@ -105,3 +105,15 @@ export function parseSymbol(input: string): string | null {
   const text = input.trim().toUpperCase();
   return /^[A-Z0-9][A-Z0-9.\-]{0,14}$/.test(text) ? text : null;
 }
+
+/** Largest dollar value first; holdings without a price go last, by symbol. */
+export function sortByValue<T extends { symbol: string; quantity: string }>(
+  rows: T[],
+  prices: Prices,
+): T[] {
+  const value = (r: T) => {
+    const price = prices.get(r.symbol);
+    return price === undefined ? -1 : valueCents(r.quantity, price);
+  };
+  return [...rows].sort((a, b) => value(b) - value(a) || a.symbol.localeCompare(b.symbol));
+}

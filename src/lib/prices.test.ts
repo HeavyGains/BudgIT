@@ -4,6 +4,7 @@ import {
   parseQuantity,
   parseSymbol,
   parseYahooChart,
+  sortByValue,
   valueCents,
 } from "./prices";
 
@@ -45,5 +46,18 @@ describe("inputs", () => {
     expect(parseSymbol("brk-b")).toBe("BRK-B");
     expect(parseSymbol("")).toBeNull();
     expect(parseSymbol("A B")).toBeNull();
+  });
+});
+
+describe("sortByValue", () => {
+  it("puts the largest dollar value first and unpriced last", () => {
+    const prices = new Map([["BTC", 60000], ["ETH", 1700], ["DOGE", 0.06]]);
+    const rows = [
+      { symbol: "DOGE", quantity: "5000" },
+      { symbol: "ZZZ", quantity: "9" },
+      { symbol: "ETH", quantity: "2" },
+      { symbol: "BTC", quantity: "0.01" },
+    ];
+    expect(sortByValue(rows, prices).map((r) => r.symbol)).toEqual(["ETH", "BTC", "DOGE", "ZZZ"]);
   });
 });

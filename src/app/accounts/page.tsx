@@ -18,7 +18,7 @@ import {
   todayISO,
 } from "@/lib/accounts";
 import { formatCents } from "@/lib/money";
-import { getPrices, valueCents, type Prices } from "@/lib/prices";
+import { getPrices, sortByValue, valueCents, type Prices } from "@/lib/prices";
 import { addAccount, archiveAccount, recordBalance, setPosition, updateAccount } from "./actions";
 
 export const metadata: Metadata = { title: "Accounts" };
@@ -332,7 +332,7 @@ function AccountCard({
       </div>
       {priced && positions.length > 0 && (
         <ul className="coins">
-          {positions.map((p) => {
+          {sortByValue(positions, prices).map((p) => {
             const price = prices.get(p.symbol);
             return (
               <li key={p.id}>
