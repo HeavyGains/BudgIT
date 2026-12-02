@@ -1,12 +1,13 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
-import { accounts, balances } from "@/db/schema";
-import { isAccountKind, todayISO } from "@/lib/accounts";
+import { accounts, balances, positions } from "@/db/schema";
+import { isAccountKind, isPriced, todayISO } from "@/lib/accounts";
 import { parseCents } from "@/lib/money";
+import { parseQuantity, parseSymbol } from "@/lib/prices";
 
 function fail(message: string): never {
   redirect(`/accounts?error=${encodeURIComponent(message)}`);
@@ -59,7 +60,7 @@ export async function addAccount(form: FormData) {
   if (!isAccountKind(kind)) fail("Pick what kind of account it is.");
   const buffer = kind === "checking" ? optionalCents(form, "buffer", "Buffer") : null;
   const due = kind === "credit_card" ? dueDay(form) : null;
-  const balance = optionalCents(form, "balance", "Balance");
+  const balance = isPriced(kind) ? null : optionalCents(form, "balance", "Balance");
   const asOf = date(form);
 
   const db = await getDb();
@@ -114,5 +115,28 @@ export async function recordBalance(form: FormData) {
 export async function archiveAccount(form: FormData) {
   const db = await getDb();
   await db.update(accounts).set({ archived: true }).where(eq(accounts.id, accountId(form)));
+  done();
+}
+
+/** Sets how many coins or shares of one symbol an account holds. 0 removes it. */
+export async function setPosition(form: FormData) {
+  const id = accountId(form);
+  const symbol = parseSymbol(text(form, "symbol"));
+  if (!symbol) fail("Enter a symbol like BTC or VTI.");
+  const quantity = parseQuantity(text(form, "quantity"));
+  if (quantity === null) fail("Enter how many you hold, like 0.5 or 12.");
+  const db = await getDb();
+  const where = and(eq(positions.accountId, id), eq(positions.symbol, symbol));
+  if (Number(quantity) === 0) {
+    await db.delete(positions).where(where);
+  } else {
+    await db
+      .insert(positions)
+      .values({ accountId: id, symbol, quantity })
+      .onConflictDoUpdate({
+        target: [positions.accountId, positions.symbol],
+        set: { quantity, updatedAt: new Date().toISOString() },
+      });
+  }
   done();
 }

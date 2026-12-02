@@ -304,6 +304,7 @@ details[open] > .chip { background: var(--surface-2); width: fit-content; }
 .account-head p { font-size: 0.8125rem; }
 .account-balance { display: grid; justify-items: end; font-size: 1rem; line-height: 1.25; font-weight: 600; white-space: nowrap; }
 .account-balance small { font-weight: 400; font-size: 0.75rem; }
+.warn { color: var(--warning); }
 details > summary { cursor: pointer; color: var(--primary); font-weight: 600; min-height: 32px; }
 .add-account { padding: 12px 14px; }
 .add-account > summary { font-size: 1.0625rem; }
@@ -318,6 +319,8 @@ details > summary { cursor: pointer; color: var(--primary); font-weight: 600; mi
 .remove { margin-top: 12px; }
 .remove > summary { color: var(--negative); }
 .button--danger { border-color: var(--negative); color: var(--negative); background: transparent; }
+.form:has(option[value="crypto"]:checked) .not-priced,
+.form:has(option[value="stocks"]:checked) .not-priced,
 .form:has(option[value="checking"]:not(:checked)) .only-checking,
 .form:has(option[value="credit_card"]:not(:checked)) .only-card { display: none; }
 .history { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
