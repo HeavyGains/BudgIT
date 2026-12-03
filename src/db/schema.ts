@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { AccountKind } from "@/lib/accounts";
 
 export const accounts = sqliteTable("accounts", {
@@ -136,6 +136,38 @@ export const vendorRules = sqliteTable("vendor_rules", {
 });
 
 export type VendorRuleRow = typeof vendorRules.$inferSelect;
+
+/**
+ * Something BudgIT asked you, like which category a vendor belongs in.
+ * Answering turns it into a rule, so the same question never comes back.
+ */
+export const questions = sqliteTable(
+  "questions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** "vendor" for now; recurrence and pass-through questions come later. */
+    kind: text("kind").notNull(),
+    /** What it is about, like the vendorKey. One question per kind and subject. */
+    subject: text("subject").notNull(),
+    /** The name BudgIT suggests, like "Lunada Garden Bistro". */
+    suggestedName: text("suggested_name"),
+    /** The best guess, or null when the AI could not tell. */
+    suggestion: text("suggestion"),
+    /** Other likely answers, as a JSON array of strings. */
+    choices: text("choices").notNull().default("[]"),
+    /** 0 to 1, how sure the AI was. */
+    confidence: real("confidence"),
+    /** A short reason, like "Looks like a cafe in Avila Beach". */
+    note: text("note"),
+    status: text("status").$type<"open" | "answered" | "skipped">().notNull().default("open"),
+    answer: text("answer"),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    answeredAt: text("answered_at"),
+  },
+  (t) => [uniqueIndex("questions_kind_subject").on(t.kind, t.subject), index("questions_status").on(t.status)],
+);
+
+export type Question = typeof questions.$inferSelect;
 
 /** One AI call: tokens and cost, for the cost meter and the monthly cap. */
 export const aiUsage = sqliteTable("ai_usage", {

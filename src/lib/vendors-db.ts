@@ -48,6 +48,32 @@ export async function refreshVendors(db: Db): Promise<number> {
 }
 
 /**
+ * Saves a vendor-wide choice: a new name, a category, or both, for every
+ * row from that vendor, past and future. Null for both removes the rule.
+ * With clearPicks, it also replaces one-off picks on that vendor's rows.
+ */
+export async function setVendorRule(
+  db: Db,
+  vendorKey: string,
+  next: { vendor: string | null; category: string | null },
+  clearPicks = false,
+) {
+  const match = vendorKey.toLowerCase();
+  const vendor = next.vendor && next.vendor !== vendorKey ? next.vendor : null;
+  const [rule] = await db.select().from(vendorRules).where(eq(vendorRules.match, match));
+  if (vendor === null && next.category === null) {
+    if (rule) await db.delete(vendorRules).where(eq(vendorRules.id, rule.id));
+  } else if (rule) {
+    await db.update(vendorRules).set({ vendor, category: next.category }).where(eq(vendorRules.id, rule.id));
+  } else {
+    await db.insert(vendorRules).values({ match, vendor, category: next.category });
+  }
+  if (clearPicks) {
+    await db.update(transactions).set({ categoryByUser: false }).where(eq(transactions.vendorKey, vendorKey));
+  }
+}
+
+/**
  * Saves your choice from the details sheet. With everyFromVendor, it
  * becomes the vendor's rule, so past and future rows follow; otherwise
  * only this row changes. A blank category hands it back to BudgIT.
@@ -59,21 +85,12 @@ export async function saveVendorChoice(
 ) {
   const [row] = await db.select({ vendorKey: transactions.vendorKey }).from(transactions).where(eq(transactions.id, id));
   if (!row?.vendorKey) return;
-  const match = row.vendorKey.toLowerCase();
-  // Keeping the automatic name stores no rename.
-  const vendor = choice.vendor && choice.vendor !== row.vendorKey ? choice.vendor : null;
-  const [rule] = await db.select().from(vendorRules).where(eq(vendorRules.match, match));
-  const next = {
-    vendor,
+  const [rule] = await db.select().from(vendorRules).where(eq(vendorRules.match, row.vendorKey.toLowerCase()));
+  await setVendorRule(db, row.vendorKey, {
+    // Keeping the automatic name stores no rename.
+    vendor: choice.vendor || null,
     category: choice.everyFromVendor ? choice.category : (rule?.category ?? null),
-  };
-  if (next.vendor === null && next.category === null) {
-    if (rule) await db.delete(vendorRules).where(eq(vendorRules.id, rule.id));
-  } else if (rule) {
-    await db.update(vendorRules).set(next).where(eq(vendorRules.id, rule.id));
-  } else {
-    await db.insert(vendorRules).values({ match, ...next });
-  }
+  }, choice.everyFromVendor);
   await db
     .update(transactions)
     .set(
@@ -82,9 +99,5 @@ export async function saveVendorChoice(
         : { category: choice.category, categoryByUser: true },
     )
     .where(eq(transactions.id, id));
-  if (choice.everyFromVendor) {
-    // A vendor-wide choice replaces one-off picks on that vendor's other rows too.
-    await db.update(transactions).set({ categoryByUser: false }).where(eq(transactions.vendorKey, row.vendorKey));
-  }
   await refreshVendors(db);
 }
