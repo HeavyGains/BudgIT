@@ -367,6 +367,30 @@ a.add-item { color: inherit; text-decoration: none; }
 .tx-flow .chip { padding: 0 5px; }
 .chip--ghost:hover, .chip--ghost:focus-visible { opacity: 1; }
 .tx-note { margin: -2px 0 6px; font-size: 0.8125rem; }
+/* Tap a row for its details: the vendor link stretches over the whole row. */
+.tx-list li { position: relative; }
+.tx-open { color: inherit; text-decoration: none; }
+.tx-open::after { content: ""; position: absolute; inset: 0; }
+.tx-open:hover { text-decoration: underline; }
+.tx-list li:has(.tx-open:active) { background: var(--surface-2); }
+.tx-flow { position: relative; z-index: 1; }
+/* The details sheet: slides up from the bottom on the phone. */
+.tx-sheet {
+  margin: auto auto 0; padding: 0; width: 100%; max-width: 100%; max-height: 88dvh;
+  border: 1px solid var(--border); border-radius: 16px 16px 0 0;
+  background: var(--surface); color: var(--text); box-shadow: var(--shadow);
+}
+.tx-sheet::backdrop { background: rgb(0 0 0 / 0.4); }
+.tx-sheet-body { position: relative; display: grid; gap: 4px; padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); }
+.tx-sheet-close { position: absolute; top: 8px; right: 8px; }
+.tx-sheet-amount { margin: 0; font-size: 1.75rem; font-weight: 700; }
+.tx-sheet-title { margin: 0; padding-right: 32px; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.tx-sheet .muted { margin: 0; }
+.tx-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 12px 0; font-size: 0.875rem; }
+.tx-facts dt { color: var(--text-muted); }
+.tx-facts dd { margin: 0; overflow-wrap: anywhere; }
+.tx-facts small { display: block; font-size: 0.75rem; }
+.tx-sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .preview .button { justify-self: start; }
 .activity-search { display: grid; gap: 6px; padding: 12px 14px; }
 .activity-search input, .activity-search select {
@@ -418,6 +442,7 @@ a.add-item { color: inherit; text-decoration: none; }
   .d-long, .chip-text { display: inline; }
   .d-short { display: none; }
   .tx-flow .chip { padding: 0 7px; }
+  .tx-sheet { margin: auto; width: min(480px, calc(100vw - 32px)); border-radius: 14px; }
   .filter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .filter-grid label:first-child { grid-column: auto; }
 }

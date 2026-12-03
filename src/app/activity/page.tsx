@@ -3,7 +3,7 @@ import Link from "next/link";
 import { and, asc, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import { Screen } from "@/components/Screen";
 import { getDb } from "@/db";
-import { accounts, imports, transactions } from "@/db/schema";
+import { accounts, imports, transactions, type Import, type Transaction } from "@/db/schema";
 import {
   activeFilterCount,
   amountMatch,
@@ -16,6 +16,7 @@ import {
 import { formatCents } from "@/lib/money";
 import { refreshTransfers } from "@/lib/transfers-db";
 import { toggleTransfer } from "./actions";
+import { TxSheet } from "./TxSheet";
 
 export const metadata: Metadata = { title: "Activity" };
 export const dynamic = "force-dynamic";
@@ -28,6 +29,17 @@ function day(iso: string) {
 function shortDay(iso: string) {
   const [y, m, d] = iso.split("-");
   return `${Number(m)}/${Number(d)}/${y.slice(2)}`;
+}
+
+/** "2026-11-22" -> "Sunday, November 22, 2026", for the details sheet. */
+function fullDay(iso: string) {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+}
+
+/** "2026-11-22 18:04:11" (UTC, from SQLite) -> "Nov 22, 2026". */
+function stampDay(stamp: string) {
+  const d = new Date(`${stamp.replace(" ", "T")}Z`);
+  return Number.isNaN(d.getTime()) ? stamp : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 function typeLabel(type: string) {
@@ -61,13 +73,14 @@ const notTransfer = sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`;
 
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
+  const openId = Number(typeof params.tx === "string" ? params.tx : "");
   const added = typeof params.added === "string" ? params.added : undefined;
   const f = parseActivityFilter(params);
   const where = and(...conditions(f));
   const db = await getDb();
   await refreshTransfers(db);
 
-  const [rows, [summary], accountList, typeList, files] = await Promise.all([
+  const [rows, [summary], accountList, typeList, files, [open]] = await Promise.all([
     db
       .select({ tx: transactions, account: accounts.name })
       .from(transactions)
@@ -99,7 +112,24 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       .innerJoin(accounts, eq(accounts.id, imports.accountId))
       .orderBy(desc(imports.id))
       .limit(5),
+    Number.isInteger(openId) && openId > 0
+      ? db
+          .select({ tx: transactions, account: accounts.name, file: imports })
+          .from(transactions)
+          .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+          .leftJoin(imports, eq(imports.id, transactions.importId))
+          .where(eq(transactions.id, openId))
+      : Promise.resolve([]),
   ]);
+  const [pair] = open?.tx.pairId
+    ? await db
+        .select({ tx: transactions, account: accounts.name })
+        .from(transactions)
+        .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+        .where(eq(transactions.id, open.tx.pairId))
+    : [];
+  const listQuery = filterQuery(f);
+  const txHref = (id: number) => `/activity${listQuery ? `${listQuery}&` : "?"}tx=${id}`;
 
   const total = Number(summary.count);
   const transferCount = Number(summary.transfers);
@@ -228,7 +258,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                           </button>
                         )}
                       </form>
-                      {tx.description}
+                      <Link className="tx-open" href={txHref(tx.id)} scroll={false}>{tx.description}</Link>
                       <small className="muted"> · {typeLabel(tx.type)} · {account}</small>
                     </span>
                     <span className={`amount ${tx.flow === "transfer" ? "muted" : tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(tx.amountCents)}</span>
@@ -248,6 +278,11 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
           </section>
         </>
       )}
+      {open && (
+        <TxSheet closeHref={`/activity${listQuery}`} title={`Details for ${open.tx.description}`}>
+          <TxDetails tx={open.tx} account={open.account} file={open.file} pair={pair} pairHref={pair ? txHref(pair.tx.id) : ""} />
+        </TxSheet>
+      )}
       {files.length > 0 && (
         <section className="card">
           <h2 className="muted">Recent imports</h2>
@@ -263,5 +298,71 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         </section>
       )}
     </Screen>
+  );
+}
+
+/** What the sheet shows for one transaction. */
+function TxDetails({
+  tx,
+  account,
+  file,
+  pair,
+  pairHref,
+}: {
+  tx: Transaction;
+  account: string;
+  file: Import | null;
+  pair?: { tx: Transaction; account: string };
+  pairHref: string;
+}) {
+  const transfer = tx.flow === "transfer";
+  const countsAs = transfer ? "Transfer between your accounts" : tx.amountCents < 0 ? "Spending" : "Income";
+  return (
+    <>
+      <p className={`tx-sheet-amount amount ${transfer ? "muted" : tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(tx.amountCents)}</p>
+      <h2 className="tx-sheet-title">{tx.description}</h2>
+      <p className="muted">{fullDay(tx.postedOn)}</p>
+      <dl className="tx-facts">
+        <dt>Account</dt>
+        <dd>{account}</dd>
+        <dt>Type</dt>
+        <dd>{typeLabel(tx.type)}</dd>
+        <dt>Balance after</dt>
+        <dd className="amount">{formatCents(tx.balanceCents)}</dd>
+        <dt>Counts as</dt>
+        <dd>
+          {countsAs}
+          {transfer && tx.flowNote && <span className="muted"> · {tx.flowNote}</span>}
+          <small className="muted">{tx.flowByUser ? "You set this" : "Decided by BudgIT"}</small>
+        </dd>
+        {pair && (
+          <>
+            <dt>Other half</dt>
+            <dd>
+              <Link href={pairHref} scroll={false}>{pair.tx.description}</Link>
+              <small className="muted">
+                {day(pair.tx.postedOn)} · {pair.account} · <span className="amount">{formatCents(pair.tx.amountCents)}</span>
+              </small>
+            </dd>
+          </>
+        )}
+        <dt>Imported from</dt>
+        <dd>
+          {file ? file.fileName : "Unknown file"}
+          <small className="muted">Added {stampDay(tx.createdAt)}</small>
+        </dd>
+      </dl>
+      <form action={toggleTransfer} className="tx-sheet-actions">
+        <input type="hidden" name="id" value={tx.id} />
+        {transfer ? (
+          <button className="button" name="transfer" value="0">Count as {tx.amountCents < 0 ? "spending" : "income"}</button>
+        ) : (
+          <button className="button" name="transfer" value="1">Mark as transfer</button>
+        )}
+        {tx.flowByUser && (
+          <button className="button" name="transfer" value="auto">↺ Undo my change</button>
+        )}
+      </form>
+    </>
   );
 }
