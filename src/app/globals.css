@@ -391,6 +391,16 @@ a.add-item { color: inherit; text-decoration: none; }
 .tx-facts dd { margin: 0; overflow-wrap: anywhere; }
 .tx-facts small { display: block; font-size: 0.75rem; }
 .tx-sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Rename a vendor or change its category. */
+.tx-vendor-form { display: grid; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 0.875rem; }
+.tx-vendor-form label { display: grid; gap: 4px; }
+.tx-vendor-form input:not([type=checkbox]), .tx-vendor-form select {
+  min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font: inherit; width: 100%;
+}
+.tx-vendor-form .tx-every { display: flex; align-items: flex-start; gap: 8px; }
+.tx-vendor-form .button { justify-self: start; }
+.tx-uncat { font-style: italic; }
 .preview .button { justify-self: start; }
 .activity-search { display: grid; gap: 6px; padding: 12px 14px; }
 .activity-search input, .activity-search select {

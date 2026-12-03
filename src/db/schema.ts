@@ -103,6 +103,14 @@ export const transactions = sqliteTable(
     flowByUser: integer("flow_by_user", { mode: "boolean" }).notNull().default(false),
     /** The other half of a pass-through pair. */
     pairId: integer("pair_id"),
+    /** The cleaned-up name BudgIT worked out, like "Nautical Bean". Rules match on it. */
+    vendorKey: text("vendor_key"),
+    /** The name shown: vendorKey, or the name you gave that vendor. */
+    vendor: text("vendor"),
+    /** Budget category, like "Groceries". Null when BudgIT can't tell. */
+    category: text("category"),
+    /** True when you picked a category for just this row, so rules leave it alone. */
+    categoryByUser: integer("category_by_user", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
   },
   (t) => [
@@ -113,3 +121,18 @@ export const transactions = sqliteTable(
 
 export type Import = typeof imports.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;
+
+/**
+ * Your choices for one vendor, made from Activity. They apply to every
+ * row from that vendor, past and future: a new name, a category, or both.
+ */
+export const vendorRules = sqliteTable("vendor_rules", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** vendorKey, lowercased. */
+  match: text("match").notNull().unique(),
+  vendor: text("vendor"),
+  category: text("category"),
+  createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+});
+
+export type VendorRuleRow = typeof vendorRules.$inferSelect;

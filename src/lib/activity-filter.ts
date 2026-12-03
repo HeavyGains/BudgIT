@@ -17,6 +17,8 @@ export type ActivityFilter = {
   q: string;
   accountId: number | null;
   type: string | null;
+  /** A budget category, or "none" for rows without one. */
+  category: string | null;
   dir: Direction;
   show: Show;
   /** YYYY-MM-DD, both ends included. */
@@ -63,6 +65,7 @@ export function parseActivityFilter(params: Params): ActivityFilter {
     q: one(params, "q").slice(0, 100),
     accountId: Number.isInteger(account) && account > 0 ? account : null,
     type: one(params, "type") || null,
+    category: one(params, "cat").slice(0, 40) || null,
     dir: dir === "in" || dir === "out" ? dir : "all",
     show: show === "money" || show === "transfers" ? show : "all",
     from,
@@ -97,7 +100,7 @@ export function likePattern(q: string): string {
 
 /** How many filters (not counting search) are on, for the Filters button. */
 export function activeFilterCount(f: ActivityFilter): number {
-  return [f.accountId, f.type, f.dir !== "all" || null, f.show !== "all" || null, f.from, f.to, f.minCents, f.maxCents].filter((v) => v !== null).length;
+  return [f.accountId, f.type, f.category, f.dir !== "all" || null, f.show !== "all" || null, f.from, f.to, f.minCents, f.maxCents].filter((v) => v !== null).length;
 }
 
 /** The URL query for a filter, leaving out anything at its default. */
@@ -107,6 +110,7 @@ export function filterQuery(f: ActivityFilter, change: Partial<ActivityFilter> =
   if (g.q) out.set("q", g.q);
   if (g.accountId) out.set("account", String(g.accountId));
   if (g.type) out.set("type", g.type);
+  if (g.category) out.set("cat", g.category);
   if (g.dir !== "all") out.set("dir", g.dir);
   if (g.show !== "all") out.set("show", g.show);
   if (g.from) out.set("from", g.from);

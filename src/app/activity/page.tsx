@@ -15,7 +15,9 @@ import {
 } from "@/lib/activity-filter";
 import { formatCents } from "@/lib/money";
 import { refreshTransfers } from "@/lib/transfers-db";
-import { toggleTransfer } from "./actions";
+import { INCOME, SPENDING } from "@/lib/vendors";
+import { refreshVendors } from "@/lib/vendors-db";
+import { saveVendor, toggleTransfer } from "./actions";
 import { TxSheet } from "./TxSheet";
 
 export const metadata: Metadata = { title: "Activity" };
@@ -50,12 +52,15 @@ function conditions(f: ActivityFilter): SQL[] {
   const size = sql`abs(${transactions.amountCents})`;
   const out: SQL[] = [eq(accounts.archived, false)];
   if (f.q) {
-    const words = sql`${transactions.description} like ${likePattern(f.q)} escape '\\'`;
+    const like = likePattern(f.q);
+    const words = sql`(${transactions.description} like ${like} escape '\\' or ${transactions.vendor} like ${like} escape '\\')`;
     const amount = amountMatch(f.q);
     out.push(amount ? sql`(${words} or ${size} between ${amount.lo} and ${amount.hi})` : words);
   }
   if (f.accountId) out.push(eq(transactions.accountId, f.accountId));
   if (f.type) out.push(eq(transactions.type, f.type));
+  if (f.category === "none") out.push(sql`${transactions.category} is null`);
+  else if (f.category) out.push(eq(transactions.category, f.category));
   if (f.dir === "in") out.push(sql`${transactions.amountCents} > 0`);
   if (f.dir === "out") out.push(sql`${transactions.amountCents} < 0`);
   if (f.show === "money") out.push(sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`);
@@ -79,6 +84,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const where = and(...conditions(f));
   const db = await getDb();
   await refreshTransfers(db);
+  await refreshVendors(db);
 
   const [rows, [summary], accountList, typeList, files, [open]] = await Promise.all([
     db
@@ -179,6 +185,14 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   </select>
                 </label>
                 <label>
+                  Category
+                  <select name="cat" defaultValue={f.category ?? ""}>
+                    <option value="">All categories</option>
+                    <CategoryOptions />
+                    <option value="none">Uncategorized</option>
+                  </select>
+                </label>
+                <label>
                   In or out
                   <select name="dir" defaultValue={f.dir}>
                     <option value="all">Both</option>
@@ -258,8 +272,10 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                           </button>
                         )}
                       </form>
-                      <Link className="tx-open" href={txHref(tx.id)} scroll={false}>{tx.description}</Link>
-                      <small className="muted"> · {typeLabel(tx.type)} · {account}</small>
+                      <Link className="tx-open" href={txHref(tx.id)} scroll={false}>{tx.vendor ?? tx.description}</Link>
+                      <small className="muted">
+                        {tx.flow !== "transfer" && <> · <span className={tx.category ? "" : "tx-uncat"}>{tx.category ?? "Uncategorized"}</span></>} · {account}
+                      </small>
                     </span>
                     <span className={`amount ${tx.flow === "transfer" ? "muted" : tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(tx.amountCents)}</span>
                     <span className="amount muted tx-bal">{formatCents(tx.balanceCents)}</span>
@@ -279,7 +295,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         </>
       )}
       {open && (
-        <TxSheet closeHref={`/activity${listQuery}`} title={`Details for ${open.tx.description}`}>
+        <TxSheet closeHref={`/activity${listQuery}`} title={`Details for ${open.tx.vendor ?? open.tx.description}`}>
           <TxDetails tx={open.tx} account={open.account} file={open.file} pair={pair} pairHref={pair ? txHref(pair.tx.id) : ""} />
         </TxSheet>
       )}
@@ -320,9 +336,11 @@ function TxDetails({
   return (
     <>
       <p className={`tx-sheet-amount amount ${transfer ? "muted" : tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(tx.amountCents)}</p>
-      <h2 className="tx-sheet-title">{tx.description}</h2>
+      <h2 className="tx-sheet-title">{tx.vendor ?? tx.description}</h2>
       <p className="muted">{fullDay(tx.postedOn)}</p>
       <dl className="tx-facts">
+        <dt>Bank text</dt>
+        <dd>{tx.description}</dd>
         <dt>Account</dt>
         <dd>{account}</dd>
         <dt>Type</dt>
@@ -363,6 +381,40 @@ function TxDetails({
           <button className="button" name="transfer" value="auto">↺ Undo my change</button>
         )}
       </form>
+      <form action={saveVendor} className="tx-vendor-form">
+        <input type="hidden" name="id" value={tx.id} />
+        <label>
+          Vendor name
+          <input name="vendor" defaultValue={tx.vendor ?? ""} placeholder={tx.vendorKey ?? ""} maxLength={60} />
+        </label>
+        <label>
+          Category
+          <select name="category" defaultValue={tx.category ?? ""}>
+            <option value="">Let BudgIT decide</option>
+            <CategoryOptions />
+          </select>
+        </label>
+        <label className="tx-every">
+          <input type="checkbox" name="every" value="1" defaultChecked={!tx.categoryByUser} />
+          Use this category for every {tx.vendor ?? "vendor"} transaction, past and future
+        </label>
+        <small className="muted">{tx.categoryByUser ? "You picked this category for just this one." : "Clear the name to go back to BudgIT's."}</small>
+        <button className="button button--primary" type="submit">Save</button>
+      </form>
+    </>
+  );
+}
+
+/** Every category as select options, spending first. */
+function CategoryOptions() {
+  return (
+    <>
+      <optgroup label="Spending">
+        {SPENDING.map((c) => <option key={c} value={c}>{c}</option>)}
+      </optgroup>
+      <optgroup label="Income">
+        {INCOME.map((c) => <option key={c} value={c}>{c}</option>)}
+      </optgroup>
     </>
   );
 }

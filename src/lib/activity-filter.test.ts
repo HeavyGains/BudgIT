@@ -5,7 +5,7 @@ describe("parseActivityFilter", () => {
   it("defaults to everything", () => {
     const f = parseActivityFilter({});
     expect(f).toEqual({
-      q: "", accountId: null, type: null, dir: "all", show: "all", from: null, to: null,
+      q: "", accountId: null, type: null, category: null, dir: "all", show: "all", from: null, to: null,
       minCents: null, maxCents: null, limit: PAGE_SIZE,
     });
     expect(activeFilterCount(f)).toBe(0);
@@ -13,11 +13,11 @@ describe("parseActivityFilter", () => {
 
   it("reads every filter and ignores junk", () => {
     const f = parseActivityFilter({
-      q: "  Starbucks ", account: "2", type: "DEBIT_CARD", dir: "out",
+      q: "  Starbucks ", account: "2", type: "DEBIT_CARD", cat: "Dining", dir: "out",
       from: "2026-01-01", to: "2026-03-31", min: "$10", max: "50.5", limit: "200",
     });
-    expect(f).toMatchObject({ q: "Starbucks", accountId: 2, type: "DEBIT_CARD", dir: "out", minCents: 1000, maxCents: 5050, limit: 200 });
-    expect(activeFilterCount(f)).toBe(7);
+    expect(f).toMatchObject({ q: "Starbucks", accountId: 2, type: "DEBIT_CARD", category: "Dining", dir: "out", minCents: 1000, maxCents: 5050, limit: 200 });
+    expect(activeFilterCount(f)).toBe(8);
     expect(parseActivityFilter({ account: "abc", dir: "sideways", from: "2026-13-45", min: "lots", limit: "-3" })).toMatchObject({
       accountId: null, dir: "all", from: null, minCents: null, limit: PAGE_SIZE,
     });
