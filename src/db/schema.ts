@@ -136,3 +136,21 @@ export const vendorRules = sqliteTable("vendor_rules", {
 });
 
 export type VendorRuleRow = typeof vendorRules.$inferSelect;
+
+/** One AI call: tokens and cost, for the cost meter and the monthly cap. */
+export const aiUsage = sqliteTable("ai_usage", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  job: text("job").notNull(),
+  model: text("model").notNull(),
+  inputTokens: integer("input_tokens").notNull(),
+  outputTokens: integer("output_tokens").notNull(),
+  /** Millionths of a dollar, so tiny calls still add up exactly. */
+  costMicros: integer("cost_micros").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+});
+
+/** App-wide settings kept in the database, like the AI monthly cap. */
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});

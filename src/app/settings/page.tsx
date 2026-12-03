@@ -2,10 +2,17 @@ import type { Metadata } from "next";
 import { PrivacySwitch, ThemePicker } from "@/components/PrefToggles";
 import Link from "next/link";
 import { Screen } from "@/components/Screen";
+import { getDb } from "@/db";
+import { aiConfigured, monthlyCap, monthSpend } from "@/lib/ai";
+import { formatMicros } from "@/lib/ai-cost";
+import { saveCap } from "./actions";
 
 export const metadata: Metadata = { title: "Settings" };
+export const dynamic = "force-dynamic";
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  const db = await getDb();
+  const [spend, cap] = await Promise.all([monthSpend(db), monthlyCap(db)]);
   return (
     <Screen title="Settings">
       <section className="card setting">
@@ -38,6 +45,27 @@ export default function SettingsPage() {
         <Link href="/accounts" className="button">
           Manage accounts
         </Link>
+      </section>
+      <section className="card setting">
+        <div>
+          <h2>AI cost</h2>
+          <p className="muted">
+            This month: <span className="amount">{formatMicros(spend.micros)}</span> over {spend.calls}{" "}
+            {spend.calls === 1 ? "call" : "calls"}. BudgIT stops asking Claude once it reaches the cap.
+            {!aiConfigured() && (
+              <>
+                {" "}No API key yet, so nothing is sent. To turn AI on, put <code>ANTHROPIC_API_KEY=</code> and your
+                key in a file named <code>.env.local</code> in the BudgIT folder, then restart{" "}
+                <code>npm run dev</code>.
+              </>
+            )}
+          </p>
+        </div>
+        <form action={saveCap} className="cap-form">
+          <label htmlFor="cap">Monthly cap, $</label>
+          <input id="cap" name="cap" inputMode="decimal" defaultValue={(cap / 1_000_000).toFixed(2)} required />
+          <button className="button">Save cap</button>
+        </form>
       </section>
     </Screen>
   );

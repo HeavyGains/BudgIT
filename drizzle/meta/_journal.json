@@ -36,6 +36,13 @@
       "when": 1796272903837,
       "tag": "0004_vendors",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796283336267,
+      "tag": "0005_ai_usage",
+      "breakpoints": true
     }
   ]
 }

@@ -16,6 +16,7 @@
     "node": ">=20.9"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@libsql/client": "0.18.0",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6",
