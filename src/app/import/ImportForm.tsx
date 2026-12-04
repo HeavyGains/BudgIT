@@ -2,7 +2,18 @@
 
 import { useState, useTransition } from "react";
 import { formatCents } from "@/lib/money";
-import { commitImport, previewImport, type Preview } from "./actions";
+import type { Mapping } from "@/lib/csv-mapper";
+import { commitImport, previewImport, type ImportOptions, type Preview } from "./actions";
+
+const PICKS: { key: Exclude<keyof Mapping, "flip">; label: string; optional?: boolean }[] = [
+  { key: "date", label: "Date" },
+  { key: "description", label: "Description" },
+  { key: "amount", label: "Amount", optional: true },
+  { key: "debit", label: "Money out", optional: true },
+  { key: "credit", label: "Money in", optional: true },
+  { key: "balance", label: "Running balance", optional: true },
+  { key: "type", label: "Type", optional: true },
+];
 
 type Picked = { name: string; text: string };
 
@@ -15,14 +26,15 @@ export function ImportForm({ accounts }: { accounts: { id: number; name: string 
   const [file, setFile] = useState<Picked | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
+  const [opts, setOpts] = useState<ImportOptions>({});
   const [busy, start] = useTransition();
 
-  function check(id: number, next: Picked | null) {
-    setPreview(null);
+  function check(id: number, next: Picked | null, nextOpts: ImportOptions = {}) {
+    setOpts(nextOpts);
     setError("");
-    if (!next) return;
+    if (!next) return setPreview(null);
     start(async () => {
-      const result = await previewImport(id, next.text);
+      const result = await previewImport(id, next.text, nextOpts);
       if ("error" in result) setError(result.error);
       else setPreview(result);
     });
@@ -38,12 +50,13 @@ export function ImportForm({ accounts }: { accounts: { id: number; name: string 
   function save() {
     if (!file) return;
     start(async () => {
-      const result = await commitImport(accountId, file.name, file.text);
+      const result = await commitImport(accountId, file.name, file.text, opts);
       if (result?.error) setError(result.error);
     });
   }
 
   const p = preview;
+  const pick1 = (key: keyof Mapping, value: number | boolean) => p?.mapping && check(accountId, file, { ...opts, mapping: { ...p.mapping, [key]: value } });
   return (
     <section className="card import">
       <div className="form form--inline">
@@ -74,6 +87,41 @@ export function ImportForm({ accounts }: { accounts: { id: number; name: string 
 
       {p && (
         <div className="preview">
+          {p.headers && p.mapping && (
+            <fieldset className="form col-map">
+              <legend>Columns in this file</legend>
+              {PICKS.map(({ key, label, optional }) => (
+                <label key={key}>
+                  {label}
+                  <select value={p.mapping![key]} onChange={(e) => pick1(key, Number(e.target.value))}>
+                    {optional && <option value={-1}>None</option>}
+                    {p.headers!.map((h, i) => (
+                      <option key={i} value={i}>
+                        {h || `Column ${i + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              {p.mapping.amount >= 0 && (
+                <label className="check">
+                  <input type="checkbox" checked={p.mapping.flip} onChange={(e) => pick1("flip", e.target.checked)} />
+                  Purchases show as positive numbers
+                </label>
+              )}
+              {!p.hasBalance && (
+                <label>
+                  {p.card ? "Amount owed after the newest row" : "Balance after the newest row"} (optional)
+                  <input
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    defaultValue={opts.endBalance ?? ""}
+                    onBlur={(e) => e.target.value !== (opts.endBalance ?? "") && check(accountId, file, { ...opts, mapping: p.mapping!, endBalance: e.target.value })}
+                  />
+                </label>
+              )}
+            </fieldset>
+          )}
           {p.errors.map((e) => (
             <p key={e} className="notice-text">{e}</p>
           ))}
@@ -94,14 +142,17 @@ export function ImportForm({ accounts }: { accounts: { id: number; name: string 
             <dd>{day(p.firstDate)} to {day(p.lastDate)}</dd>
             {p.closingCents !== null && (
               <>
-                <dt>Ending balance</dt>
+                <dt>{p.card ? "Owed after import" : "Ending balance"}</dt>
                 <dd className="amount">{formatCents(p.closingCents)}</dd>
               </>
             )}
           </dl>
 
           {p.sameFile && <p className="warn">You imported this exact file before.</p>}
-          {p.breaks.length === 0 && p.total > 1 && <p className="ok">Balance check passed: every row adds up to the next.</p>}
+          {!p.hasBalance && p.closingCents === null && p.fresh > 0 && (
+            <p className="muted">This file has no running balance, so the account balance is left as it is. Type the balance above to update it.</p>
+          )}
+          {p.hasBalance && p.breaks.length === 0 && p.total > 1 && <p className="ok">Balance check passed: every row adds up to the next.</p>}
           {p.breaks.length > 0 && (
             <div className="warn">
               <p>

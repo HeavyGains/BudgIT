@@ -24,8 +24,10 @@ export async function refreshTransfers(db: Db): Promise<number> {
         flow: transactions.flow,
         flowNote: transactions.flowNote,
         pairId: transactions.pairId,
+        accountKind: accounts.kind,
       })
       .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
       .where(eq(transactions.flowByUser, false)),
     db.select({ name: accounts.name, institution: accounts.institution, kind: accounts.kind }).from(accounts).where(eq(accounts.archived, false)),
   ]);

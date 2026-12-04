@@ -78,6 +78,12 @@ const COLUMNS = {
 
 export type ParseResult = { rows: CsvRow[]; errors: string[] };
 
+/** True when the header has every SoFi checking column, so no column picks are needed. */
+export function isSofiLayout(header: string[]): boolean {
+  const names = header.map((h) => h.trim().toLowerCase());
+  return Object.values(COLUMNS).every((label) => names.includes(label));
+}
+
 /** Rows come back oldest first, the order money actually moved. */
 export function parseSofiCsv(text: string): ParseResult {
   const [header, ...body] = splitCsv(text);

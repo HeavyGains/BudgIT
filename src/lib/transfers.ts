@@ -14,6 +14,8 @@ export type TxFacts = {
   description: string;
   type: string;
   amountCents: number;
+  /** The account the row was imported into. */
+  accountKind?: AccountKind;
 };
 
 /** An account you hold, so payments to it can be recognised by name. */
@@ -48,6 +50,8 @@ export function ruleFor(tx: TxFacts, held: HeldAccount[] = []): string | null {
   if (tx.type === "ROUNDUP") return "Round-up to savings";
   if (d.includes("vault")) return into ? "To savings (Vault)" : "From savings (Vault)";
   if (tx.type === "CREDIT_CARD_DIRECT_PAYMENT" || /\bcc pay\b|credit card/.test(d)) return "Card payment";
+  // On the card's own statement, the payment you sent shows as money in.
+  if (tx.accountKind === "credit_card" && !into && /payment|autopay|thank you/.test(d)) return "Card payment";
   if (tx.type === "ATM") return into ? "ATM to Cash" : "Cash deposit";
   // A paycheck or interest is income even when the payer's name matches
   // one of your accounts, like an employer's 401(k) plan named after it.
@@ -78,7 +82,8 @@ export function detectTransfers(rows: TxFacts[], held: HeldAccount[] = []): Map<
   for (const tx of rows) {
     const note = ruleFor(tx, held);
     out.set(tx.id, note ? { flow: "transfer", note, pairId: null } : { flow: "normal", note: null, pairId: null });
-    if (!note && Math.abs(tx.amountCents) >= PASS_MIN_CENTS) open.push(tx);
+    // Card rows never pass through: a purchase is not money moving on.
+    if (!note && tx.accountKind !== "credit_card" && Math.abs(tx.amountCents) >= PASS_MIN_CENTS) open.push(tx);
   }
   const sorted = [...open].sort((a, b) => a.postedOn.localeCompare(b.postedOn) || a.id - b.id);
   const used = new Set<number>();

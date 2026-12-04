@@ -14,19 +14,19 @@ export default async function ImportPage() {
   const targets = await db
     .select({ id: accounts.id, name: accounts.name })
     .from(accounts)
-    .where(and(eq(accounts.archived, false), inArray(accounts.kind, ["checking", "savings"])))
+    .where(and(eq(accounts.archived, false), inArray(accounts.kind, ["checking", "savings", "credit_card"])))
     .orderBy(asc(accounts.id));
 
   return (
     <Screen
       title="Import"
-      intro="Pick a SoFi checking or savings CSV. You see a preview first, and only transactions BudgIT has not seen are added."
+      intro="Pick a CSV from SoFi checking, savings or your card, or from another bank. You see a preview first, and only transactions BudgIT has not seen are added."
     >
       {targets.length === 0 ? (
         <section className="card empty">
           <h2>Add a checking account first</h2>
           <p>
-            Imports go into a checking or savings account. <Link href="/accounts">Add one on Accounts</Link>.
+            Imports go into a checking, savings or card account. <Link href="/accounts">Add one on Accounts</Link>.
           </p>
         </section>
       ) : (
