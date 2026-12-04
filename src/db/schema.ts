@@ -188,6 +188,20 @@ export const settings = sqliteTable("settings", {
 });
 
 /**
+ * Major groups the categories sit in, like Food or Home & Bills, editable
+ * and reorderable in Settings > Categories. A group's kind is the kind of
+ * every category in it.
+ */
+export const categoryGroups = sqliteTable("category_groups", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull().unique(),
+  kind: text("kind").$type<"spending" | "income">().notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export type CategoryGroup = typeof categoryGroups.$inferSelect;
+
+/**
  * Your budget categories, editable in Settings. Seeded with BudgIT's
  * starting list. builtin is the starting name a category came from, so
  * BudgIT's keyword guesses follow it through a rename.
@@ -198,6 +212,8 @@ export const categories = sqliteTable("categories", {
   kind: text("kind").$type<"spending" | "income">().notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
   builtin: text("builtin").unique(),
+  /** The major group it is listed under. */
+  groupId: integer("group_id").references(() => categoryGroups.id),
 });
 
 export type Category = typeof categories.$inferSelect;
