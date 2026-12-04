@@ -3,7 +3,7 @@ import Link from "next/link";
 import { and, asc, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import { Screen } from "@/components/Screen";
 import { getDb } from "@/db";
-import { accounts, imports, transactions, type Import, type Transaction } from "@/db/schema";
+import { accounts, imports, transactions, type Import, type Transaction, type TransactionSplit } from "@/db/schema";
 import {
   activeFilterCount,
   amountMatch,
@@ -18,8 +18,10 @@ import { formatCents } from "@/lib/money";
 import { refreshTransfers } from "@/lib/transfers-db";
 import type { CategoryLists } from "@/lib/categories";
 import { categoryLists } from "@/lib/categories-db";
+import { categoryShare, inCategory, splitsFor } from "@/lib/splits-db";
 import { refreshVendors } from "@/lib/vendors-db";
 import { saveVendor, toggleTransfer } from "./actions";
+import { SplitEditor } from "./SplitEditor";
 import { TxSheet } from "./TxSheet";
 
 export const metadata: Metadata = { title: "Activity" };
@@ -61,8 +63,8 @@ function conditions(f: ActivityFilter): SQL[] {
   }
   if (f.accountId) out.push(eq(transactions.accountId, f.accountId));
   if (f.type) out.push(eq(transactions.type, f.type));
-  if (f.category === "none") out.push(sql`${transactions.category} is null`);
-  else if (f.category) out.push(eq(transactions.category, f.category));
+  // A split row shows under every category it has a piece in.
+  if (f.category) out.push(inCategory(f.category === "none" ? null : f.category));
   if (f.dir === "in") out.push(sql`${transactions.amountCents} > 0`);
   if (f.dir === "out") out.push(sql`${transactions.amountCents} < 0`);
   if (f.show === "money") out.push(sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`);
@@ -78,12 +80,20 @@ type Params = Record<string, string | string[] | undefined>;
 
 const notTransfer = sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`;
 
+/** The pieces of a split as "Auto, Insurance". */
+function pieceNames(pieces: TransactionSplit[]) {
+  return [...new Set(pieces.map((p) => p.category ?? "Uncategorized"))].join(", ");
+}
+
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const openId = Number(typeof params.tx === "string" ? params.tx : "");
   const added = typeof params.added === "string" ? params.added : undefined;
   const f = parseActivityFilter(params);
   const where = and(...conditions(f));
+  const catName = f.category === "none" ? null : f.category;
+  // In a category view a split row only counts its pieces in that category.
+  const share = f.category ? categoryShare(catName) : sql<number>`${transactions.amountCents}`;
   const db = await getDb();
   await refreshTransfers(db);
   await refreshVendors(db);
@@ -101,8 +111,8 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       .select({
         count: sql<number>`count(*)`,
         // Transfers move money between your own accounts, so they are not totalled.
-        inCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} > 0 and ${notTransfer} then ${transactions.amountCents} end), 0)`,
-        outCents: sql<number>`coalesce(sum(case when ${transactions.amountCents} < 0 and ${notTransfer} then ${transactions.amountCents} end), 0)`,
+        inCents: sql<number>`coalesce(sum(case when ${share} > 0 and ${notTransfer} then ${share} end), 0)`,
+        outCents: sql<number>`coalesce(sum(case when ${share} < 0 and ${notTransfer} then ${share} end), 0)`,
         transfers: sql<number>`coalesce(sum(case when ${transactions.flow} = 'transfer' then 1 end), 0)`,
       })
       .from(transactions)
@@ -137,6 +147,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         .innerJoin(accounts, eq(accounts.id, transactions.accountId))
         .where(eq(transactions.id, open.tx.pairId))
     : [];
+  const splits = await splitsFor(db, [...rows.map((r) => r.tx.id), ...(open ? [open.tx.id] : [])]);
   const listQuery = filterQuery(f);
   const txHref = (id: number) => `/activity${listQuery ? `${listQuery}&` : "?"}tx=${id}`;
 
@@ -261,7 +272,10 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
               <p className="muted">Nothing matches. Try fewer words or <Link href="/activity">clear the filters</Link>.</p>
             ) : (
               <ul className="tx-list">
-                {rows.map(({ tx, account }) => (
+                {rows.map(({ tx, account }) => {
+                  const pieces = splits.get(tx.id) ?? [];
+                  const part = f.category && pieces.length ? pieces.filter((p) => p.category === catName).reduce((a, p) => a + p.amountCents, 0) : null;
+                  return (
                   <li key={tx.id}>
                     <span className="muted"><span className="d-long">{day(tx.postedOn)}</span><span className="d-short">{shortDay(tx.postedOn)}</span></span>
                     <span className="tx-desc">
@@ -287,21 +301,31 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                         {tx.flow !== "transfer" && (
                           <>
                             {" · "}
-                            <Link
-                              className={`tx-cat${tx.category ? "" : " tx-uncat"}`}
-                              href={categoryHref(tx.category)}
-                            >
-                              {tx.category ?? "Uncategorized"}
-                            </Link>
+                            {pieces.length ? (
+                              <Link className="tx-cat" href={txHref(tx.id)} scroll={false} title="Split across categories">
+                                Split: {pieceNames(pieces)}
+                              </Link>
+                            ) : (
+                              <Link
+                                className={`tx-cat${tx.category ? "" : " tx-uncat"}`}
+                                href={categoryHref(tx.category)}
+                              >
+                                {tx.category ?? "Uncategorized"}
+                              </Link>
+                            )}
                           </>
                         )}{" "}
                         · {account}
                       </small>
                     </span>
-                    <span className={`amount ${tx.flow === "transfer" ? "muted" : tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(tx.amountCents)}</span>
+                    <span className={`amount ${tx.flow === "transfer" ? "muted" : tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>
+                      {formatCents(part ?? tx.amountCents)}
+                      {part !== null && <small className="muted tx-split-of">of {formatCents(tx.amountCents)}</small>}
+                    </span>
                     <span className="amount muted tx-bal">{formatCents(tx.balanceCents)}</span>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
             {rows.length < total && (
@@ -317,7 +341,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       )}
       {open && (
         <TxSheet closeHref={`/activity${listQuery}`} title={`Details for ${open.tx.vendor ?? open.tx.description}`}>
-          <TxDetails cats={cats} tx={open.tx} account={open.account} file={open.file} pair={pair} pairHref={pair ? txHref(pair.tx.id) : ""} />
+          <TxDetails cats={cats} pieces={splits.get(open.tx.id) ?? []} tx={open.tx} account={open.account} file={open.file} pair={pair} pairHref={pair ? txHref(pair.tx.id) : ""} />
         </TxSheet>
       )}
       {files.length > 0 && (
@@ -341,6 +365,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
 /** What the sheet shows for one transaction. */
 function TxDetails({
   cats,
+  pieces,
   tx,
   account,
   file,
@@ -348,6 +373,7 @@ function TxDetails({
   pairHref,
 }: {
   cats: CategoryLists;
+  pieces: TransactionSplit[];
   tx: Transaction;
   account: string;
   file: Import | null;
@@ -387,6 +413,21 @@ function TxDetails({
             </dd>
           </>
         )}
+        {pieces.length > 0 && !transfer && (
+          <>
+            <dt>Split</dt>
+            <dd>
+              <ul className="split-pieces">
+                {pieces.map((p) => (
+                  <li key={p.id}>
+                    <Link className={p.category ? "" : "tx-uncat"} href={categoryHref(p.category)}>{p.category ?? "Uncategorized"}</Link>
+                    <span className="amount">{formatCents(p.amountCents)}</span>
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
         <dt>Imported from</dt>
         <dd>
           {file ? file.fileName : "Unknown file"}
@@ -404,6 +445,18 @@ function TxDetails({
           <button className="button" name="transfer" value="auto">↺ Undo my change</button>
         )}
       </form>
+      {!transfer && (
+        <section className="tx-split">
+          <SplitEditor
+            key={pieces.map((p) => `${p.id}:${p.category}:${p.amountCents}`).join("|") || "none"}
+            id={tx.id}
+            totalCents={tx.amountCents}
+            cats={cats}
+            ownCategory={tx.category}
+            pieces={pieces.map((p) => ({ category: p.category, amountCents: p.amountCents }))}
+          />
+        </section>
+      )}
       <form action={saveVendor} className="tx-vendor-form">
         <input type="hidden" name="id" value={tx.id} />
         <label>
@@ -421,6 +474,7 @@ function TxDetails({
           <input type="checkbox" name="every" value="1" defaultChecked={!tx.categoryByUser} />
           Use this category for every {tx.vendor ?? "vendor"} transaction, past and future
         </label>
+        {pieces.length > 0 && <small className="muted">This one is split, so it counts in its split categories. The category here is for {tx.vendor ?? "this vendor"}&apos;s other transactions.</small>}
         <small className="muted">{tx.categoryByUser ? "You picked this category for just this one." : "Clear the name to go back to BudgIT's."}</small>
         <button className="button button--primary" type="submit">Save</button>
       </form>

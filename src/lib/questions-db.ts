@@ -5,6 +5,7 @@ import { questions, transactions, type Question } from "@/db/schema";
 import { answerSchema, CONFIDENT, readAnswer, SUGGEST_MODEL, SYSTEM_PROMPT, userPrompt, type UnknownVendor } from "./ai-suggest";
 import { askJson } from "./ai";
 import { categoryLists, isCategory } from "./categories-db";
+import { isSplit } from "./splits-db";
 import { refreshVendors, setVendorRule } from "./vendors-db";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
@@ -15,7 +16,7 @@ const MAX_CALLS = 3;
 
 /**
  * Spending vendors with no category that have never been asked about.
- * Transfers and rows you sorted yourself are left out.
+ * Transfers, split rows and rows you sorted yourself are left out.
  */
 export async function unknownVendors(db: Db): Promise<UnknownVendor[]> {
   const asked = db.select({ subject: questions.subject }).from(questions).where(eq(questions.kind, "vendor"));
@@ -34,6 +35,7 @@ export async function unknownVendors(db: Db): Promise<UnknownVendor[]> {
         sql`${transactions.category} is null`,
         sql`${transactions.vendorKey} is not null`,
         sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`,
+        sql`not ${isSplit}`,
         sql`${transactions.vendorKey} not in ${asked}`,
       ),
     )

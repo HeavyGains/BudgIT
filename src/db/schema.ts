@@ -201,3 +201,25 @@ export const categories = sqliteTable("categories", {
 });
 
 export type Category = typeof categories.$inferSelect;
+
+/**
+ * One piece of a split transaction, like the auto half of an insurance
+ * bill. A transaction with splits counts in their categories instead of
+ * its own; the pieces always add up to its amount and share its sign.
+ * A null category is a piece left Uncategorized (its category was removed).
+ */
+export const transactionSplits = sqliteTable(
+  "transaction_splits",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    transactionId: integer("transaction_id")
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    category: text("category"),
+    amountCents: integer("amount_cents").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("transaction_splits_tx").on(t.transactionId), index("transaction_splits_category").on(t.category)],
+);
+
+export type TransactionSplit = typeof transactionSplits.$inferSelect;

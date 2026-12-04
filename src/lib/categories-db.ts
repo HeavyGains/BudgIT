@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
-import { accounts, categories, questions, transactions, vendorRules, type Category } from "@/db/schema";
+import { accounts, categories, questions, transactionSplits, transactions, vendorRules, type Category } from "@/db/schema";
 import { cleanCategoryName, swapChoice, type CategoryKind, type CategoryLists } from "./categories";
 import { refreshVendors } from "./vendors-db";
 
@@ -51,7 +51,7 @@ export async function addCategory(db: Db, raw: string, kind: CategoryKind): Prom
 }
 
 /**
- * Renames a category everywhere: transactions, vendor rules and
+ * Renames a category everywhere: transactions, split pieces, vendor rules and
  * questions all move to the new name. Returns a problem to show, or null.
  */
 export async function renameCategory(db: Db, id: number, raw: string): Promise<string | null> {
@@ -66,6 +66,7 @@ export async function renameCategory(db: Db, id: number, raw: string): Promise<s
   await db.transaction(async (tx) => {
     await tx.update(categories).set({ name }).where(eq(categories.id, id));
     await tx.update(transactions).set({ category: name }).where(eq(transactions.category, from));
+    await tx.update(transactionSplits).set({ category: name }).where(eq(transactionSplits.category, from));
     await tx.update(vendorRules).set({ category: name }).where(eq(vendorRules.category, from));
     for (const q of asked) {
       const suggestion = q.suggestion === from ? name : q.suggestion;
@@ -117,10 +118,13 @@ export async function removeCategory(db: Db, id: number, moveToId: number | null
       }
       await tx.update(vendorRules).set({ category: to }).where(eq(vendorRules.category, from));
       await tx.update(transactions).set({ category: to }).where(eq(transactions.category, from));
+      await tx.update(transactionSplits).set({ category: to }).where(eq(transactionSplits.category, from));
     } else {
       await tx.delete(vendorRules).where(and(eq(vendorRules.category, from), isNull(vendorRules.vendor)));
       await tx.update(vendorRules).set({ category: null }).where(eq(vendorRules.category, from));
       await tx.update(transactions).set({ category: null, categoryByUser: false }).where(eq(transactions.category, from));
+      // Split pieces keep their amounts and become Uncategorized, so the split still adds up.
+      await tx.update(transactionSplits).set({ category: null }).where(eq(transactionSplits.category, from));
     }
     for (const q of open) {
       const suggestion = q.suggestion === from ? to : q.suggestion;
@@ -138,15 +142,23 @@ export async function removeCategory(db: Db, id: number, moveToId: number | null
 /**
  * Transactions and net total per category (null key = Uncategorized),
  * leaving out transfers between your own accounts and archived accounts,
- * so it matches what Activity shows for ?cat=…&show=money.
+ * so it matches what Activity shows for ?cat=…&show=money. A split
+ * transaction counts once in each category it has a piece in, with that
+ * piece's amount.
  */
 export async function categoryTotals(db: Db): Promise<Map<string | null, CategoryTotal>> {
+  const category = sql<string | null>`(case when ${transactionSplits.id} is null then ${transactions.category} else ${transactionSplits.category} end)`;
   const rows = await db
-    .select({ category: transactions.category, n: sql<number>`count(*)`, cents: sql<number>`coalesce(sum(${transactions.amountCents}), 0)` })
+    .select({
+      category,
+      n: sql<number>`count(distinct ${transactions.id})`,
+      cents: sql<number>`coalesce(sum(coalesce(${transactionSplits.amountCents}, ${transactions.amountCents})), 0)`,
+    })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .leftJoin(transactionSplits, eq(transactionSplits.transactionId, transactions.id))
     .where(and(eq(accounts.archived, false), sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`))
-    .groupBy(transactions.category);
+    .groupBy(category);
   return new Map(rows.map((r) => [r.category, { count: Number(r.n), cents: Number(r.cents) }]));
 }
 
