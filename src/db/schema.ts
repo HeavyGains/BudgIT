@@ -218,8 +218,26 @@ export const transactionSplits = sqliteTable(
     category: text("category"),
     amountCents: integer("amount_cents").notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
+    /** True when it came from the vendor's split rule, so the rule can redo it. */
+    byRule: integer("by_rule", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [index("transaction_splits_tx").on(t.transactionId), index("transaction_splits_category").on(t.category)],
 );
 
 export type TransactionSplit = typeof transactionSplits.$inferSelect;
+
+/**
+ * "Split every USAA payment like this": a vendor's split, kept as the
+ * amounts you typed once. Each payment from that vendor, past and future,
+ * is split in the same proportions, so a bill that creeps up still adds up.
+ */
+export const splitRules = sqliteTable("split_rules", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** vendorKey, lowercased, like vendor_rules.match. */
+  match: text("match").notNull().unique(),
+  /** JSON array of { category, cents }: the example split, sizes only. */
+  parts: text("parts").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+});
+
+export type SplitRuleRow = typeof splitRules.$inferSelect;

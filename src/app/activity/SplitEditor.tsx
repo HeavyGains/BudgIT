@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import type { CategoryLists } from "@/lib/categories";
 import { formatCents } from "@/lib/money";
 import { lineCents, readSplits, splitLeft } from "@/lib/splits";
-import { removeSplit, saveSplit, type SplitState } from "./actions";
+import { removeSplit, saveSplit, stopSplitRule, type SplitState } from "./actions";
 
 type Line = { key: number; category: string; amount: string };
 
@@ -22,6 +22,10 @@ export function SplitEditor({
   cats,
   ownCategory,
   pieces,
+  vendor,
+  vendorKey,
+  hasRule,
+  byRule,
 }: {
   id: number;
   totalCents: number;
@@ -29,6 +33,13 @@ export function SplitEditor({
   ownCategory: string | null;
   /** The saved split, empty when there is none. */
   pieces: { category: string | null; amountCents: number }[];
+  /** The vendor's shown name, and its key for the split rule (null when unknown). */
+  vendor: string;
+  vendorKey: string | null;
+  /** True when this vendor has a split rule. */
+  hasRule: boolean;
+  /** True when this row's split came from that rule. */
+  byRule: boolean;
 }) {
   const split = pieces.length > 0;
   const [open, setOpen] = useState(false);
@@ -43,17 +54,26 @@ export function SplitEditor({
 
   if (!open) {
     return (
-      <div className="tx-split-actions">
-        <button type="button" className="button" onClick={() => setOpen(true)}>
-          {split ? "Edit split" : "Split across categories"}
-        </button>
-        {split && (
-          <form action={removeSplit}>
-            <input type="hidden" name="id" value={id} />
-            <button className="button">Remove split</button>
-          </form>
-        )}
-      </div>
+      <>
+        {byRule && <p className="muted">Split by your rule for every {vendor} transaction. The parts scale with each amount.</p>}
+        <div className="tx-split-actions">
+          <button type="button" className="button" onClick={() => setOpen(true)}>
+            {split ? "Edit split" : "Split across categories"}
+          </button>
+          {split && !byRule && (
+            <form action={removeSplit}>
+              <input type="hidden" name="id" value={id} />
+              <button className="button">Remove split</button>
+            </form>
+          )}
+          {hasRule && vendorKey && (
+            <form action={stopSplitRule}>
+              <input type="hidden" name="vendorKey" value={vendorKey} />
+              <button className="button">Stop splitting every {vendor}</button>
+            </form>
+          )}
+        </div>
+      </>
     );
   }
 
@@ -98,6 +118,15 @@ export function SplitEditor({
       <p className={`split-left ${left === 0 ? "ok" : "warn"}`} aria-live="polite">
         {left === 0 ? "All of it is assigned." : left > 0 ? `${formatCents(left)} left to assign` : `${formatCents(-left)} too much`}
       </p>
+      {vendorKey && (
+        <label className="tx-every">
+          <input type="checkbox" name="every" value="1" defaultChecked={hasRule} />
+          <span>
+            Split every {vendor} transaction this way, past and future
+            <small className="muted"> The parts keep the same proportions when the amount changes.</small>
+          </span>
+        </label>
+      )}
       <div className="tx-split-actions">
         <button type="button" className="button" onClick={() => setLines((ls) => [...ls, line()])} disabled={lines.length >= 20}>
           Add a part

@@ -1,11 +1,20 @@
 import "server-only";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
-import { accounts, categories, questions, transactionSplits, transactions, vendorRules, type Category } from "@/db/schema";
+import { accounts, categories, questions, splitRules, transactionSplits, transactions, vendorRules, type Category } from "@/db/schema";
 import { cleanCategoryName, swapChoice, type CategoryKind, type CategoryLists } from "./categories";
+import { renameRulePart } from "./splits";
 import { refreshVendors } from "./vendors-db";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
+
+/** Points every vendor split rule's from part at to (null = Uncategorized). */
+async function renameInSplitRules(tx: Pick<Db, "select" | "update">, from: string, to: string | null) {
+  for (const r of await tx.select().from(splitRules)) {
+    const parts = renameRulePart(r.parts, from, to);
+    if (parts !== r.parts) await tx.update(splitRules).set({ parts }).where(eq(splitRules.id, r.id));
+  }
+}
 
 /** Every category, spending first, in list order. */
 export async function listCategories(db: Db): Promise<Category[]> {
@@ -67,6 +76,7 @@ export async function renameCategory(db: Db, id: number, raw: string): Promise<s
     await tx.update(categories).set({ name }).where(eq(categories.id, id));
     await tx.update(transactions).set({ category: name }).where(eq(transactions.category, from));
     await tx.update(transactionSplits).set({ category: name }).where(eq(transactionSplits.category, from));
+    await renameInSplitRules(tx, from, name);
     await tx.update(vendorRules).set({ category: name }).where(eq(vendorRules.category, from));
     for (const q of asked) {
       const suggestion = q.suggestion === from ? name : q.suggestion;
@@ -133,6 +143,7 @@ export async function removeCategory(db: Db, id: number, moveToId: number | null
         .set({ suggestion, confidence: suggestion ? q.confidence : 0, choices: swapChoice(q.choices, from, to, suggestion) })
         .where(eq(questions.id, q.id));
     }
+    await renameInSplitRules(tx, from, to);
     await tx.delete(categories).where(eq(categories.id, id));
   });
   await refreshVendors(db);

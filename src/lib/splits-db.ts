@@ -3,6 +3,7 @@ import { asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { transactionSplits, transactions, type TransactionSplit } from "@/db/schema";
 import { categoryLists } from "./categories-db";
+import { setSplitRule } from "./split-rules-db";
 import { readSplits, type SplitInput } from "./splits";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
@@ -48,13 +49,25 @@ export async function splitsFor(db: Db, ids: number[]): Promise<Map<number, Tran
   return out;
 }
 
-/** Replaces a transaction's split. Returns a problem to show, or null once saved. */
-export async function saveSplits(db: Db, transactionId: number, inputs: SplitInput[]): Promise<string | null> {
-  const [tx] = await db.select({ amountCents: transactions.amountCents }).from(transactions).where(eq(transactions.id, transactionId));
+/**
+ * Replaces a transaction's split. With everyFromVendor it becomes the
+ * vendor's split rule instead, so every payment from that vendor, past
+ * and future, splits the same way. Returns a problem to show, or null once saved.
+ */
+export async function saveSplits(db: Db, transactionId: number, inputs: SplitInput[], everyFromVendor = false): Promise<string | null> {
+  const [tx] = await db
+    .select({ amountCents: transactions.amountCents, vendorKey: transactions.vendorKey })
+    .from(transactions)
+    .where(eq(transactions.id, transactionId));
   if (!tx) return "That transaction is gone. Reload and try again.";
   const { all } = await categoryLists(db);
   const result = readSplits(inputs, tx.amountCents, all);
   if (!result.ok) return result.error;
+  if (everyFromVendor) {
+    if (!tx.vendorKey) return "BudgIT doesn't know this vendor, so the split can only go on this one.";
+    await setSplitRule(db, tx.vendorKey, result.lines.map((l) => ({ category: l.category, cents: l.amountCents })));
+    return null;
+  }
   await db.transaction(async (t) => {
     await t.delete(transactionSplits).where(eq(transactionSplits.transactionId, transactionId));
     await t.insert(transactionSplits).values(result.lines.map((l, i) => ({ transactionId, category: l.category, amountCents: l.amountCents, sortOrder: i })));

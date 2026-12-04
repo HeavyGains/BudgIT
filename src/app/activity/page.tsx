@@ -18,6 +18,7 @@ import { formatCents } from "@/lib/money";
 import { refreshTransfers } from "@/lib/transfers-db";
 import type { CategoryLists } from "@/lib/categories";
 import { categoryLists } from "@/lib/categories-db";
+import { getSplitRule } from "@/lib/split-rules-db";
 import { categoryShare, inCategory, splitsFor } from "@/lib/splits-db";
 import { refreshVendors } from "@/lib/vendors-db";
 import { saveVendor, toggleTransfer } from "./actions";
@@ -148,6 +149,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         .where(eq(transactions.id, open.tx.pairId))
     : [];
   const splits = await splitsFor(db, [...rows.map((r) => r.tx.id), ...(open ? [open.tx.id] : [])]);
+  const hasRule = open?.tx.vendorKey ? (await getSplitRule(db, open.tx.vendorKey)) !== null : false;
   const listQuery = filterQuery(f);
   const txHref = (id: number) => `/activity${listQuery ? `${listQuery}&` : "?"}tx=${id}`;
 
@@ -341,7 +343,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       )}
       {open && (
         <TxSheet closeHref={`/activity${listQuery}`} title={`Details for ${open.tx.vendor ?? open.tx.description}`}>
-          <TxDetails cats={cats} pieces={splits.get(open.tx.id) ?? []} tx={open.tx} account={open.account} file={open.file} pair={pair} pairHref={pair ? txHref(pair.tx.id) : ""} />
+          <TxDetails cats={cats} hasRule={hasRule} pieces={splits.get(open.tx.id) ?? []} tx={open.tx} account={open.account} file={open.file} pair={pair} pairHref={pair ? txHref(pair.tx.id) : ""} />
         </TxSheet>
       )}
       {files.length > 0 && (
@@ -365,6 +367,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
 /** What the sheet shows for one transaction. */
 function TxDetails({
   cats,
+  hasRule,
   pieces,
   tx,
   account,
@@ -373,6 +376,7 @@ function TxDetails({
   pairHref,
 }: {
   cats: CategoryLists;
+  hasRule: boolean;
   pieces: TransactionSplit[];
   tx: Transaction;
   account: string;
@@ -454,6 +458,10 @@ function TxDetails({
             cats={cats}
             ownCategory={tx.category}
             pieces={pieces.map((p) => ({ category: p.category, amountCents: p.amountCents }))}
+            vendor={tx.vendor ?? tx.vendorKey ?? "vendor"}
+            vendorKey={tx.vendorKey}
+            hasRule={hasRule}
+            byRule={pieces.some((p) => p.byRule)}
           />
         </section>
       )}

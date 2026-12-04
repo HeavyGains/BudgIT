@@ -2,6 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { categories, transactions, vendorRules } from "@/db/schema";
+import { applySplitRules } from "./split-rules-db";
 import { label, type VendorRule } from "./vendors";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
@@ -21,6 +22,7 @@ async function ruleMap(db: Db): Promise<Map<string, VendorRule>> {
  * Works out vendor and category for every row and saves what changed.
  * Rows where you picked a category yourself keep it. Cheap enough to run
  * on each Activity visit, so imports and new rules show up right away.
+ * Vendor split rules are applied after, since they go by vendor.
  */
 export async function refreshVendors(db: Db): Promise<number> {
   const [rows, rules, names] = await Promise.all([
@@ -51,6 +53,7 @@ export async function refreshVendors(db: Db): Promise<number> {
       for (const { id, ...set } of changed) await tx.update(transactions).set(set).where(eq(transactions.id, id));
     });
   }
+  await applySplitRules(db);
   return changed.length;
 }
 

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
 import { resetTransfer, setTransfer } from "@/lib/transfers-db";
 import { isCategory } from "@/lib/categories-db";
+import { removeSplitRule } from "@/lib/split-rules-db";
 import { clearSplits, saveSplits } from "@/lib/splits-db";
 import { saveVendorChoice } from "@/lib/vendors-db";
 
@@ -41,7 +42,7 @@ export async function saveSplit(prev: SplitState, form: FormData): Promise<Split
   const cats = form.getAll("cat").map(String);
   const amounts = form.getAll("amt").map(String);
   const inputs = cats.slice(0, 20).map((category, i) => ({ category, amount: amounts[i] ?? "" }));
-  const error = await saveSplits(await getDb(), id, inputs);
+  const error = await saveSplits(await getDb(), id, inputs, form.get("every") === "1");
   if (error) return { error, saved: prev.saved };
   revalidatePath("/activity");
   revalidatePath("/settings/categories");
@@ -53,6 +54,15 @@ export async function removeSplit(form: FormData) {
   const id = Number(form.get("id"));
   if (!Number.isInteger(id) || id <= 0) return;
   await clearSplits(await getDb(), id);
+  revalidatePath("/activity");
+  revalidatePath("/settings/categories");
+}
+
+/** "Stop splitting every …": the vendor's split rule goes, and the splits it made with it. */
+export async function stopSplitRule(form: FormData) {
+  const vendorKey = String(form.get("vendorKey") ?? "");
+  if (!vendorKey) return;
+  await removeSplitRule(await getDb(), vendorKey);
   revalidatePath("/activity");
   revalidatePath("/settings/categories");
 }

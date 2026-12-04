@@ -49,3 +49,46 @@ export function readSplits(inputs: SplitInput[], totalCents: number, categories:
 export function splitLeft(lineSizes: number[], totalCents: number): number {
   return Math.abs(totalCents) - lineSizes.reduce((a, b) => a + b, 0);
 }
+
+/** One part of a vendor's split rule: a category (null = Uncategorized) and its size in the example. */
+export type RulePart = { category: string | null; cents: number };
+
+/**
+ * Splits a new amount in the same proportions as a rule's example. Cents
+ * that rounding leaves over go to the parts that lost the most, so the
+ * parts always add up exactly. The amounts take the transaction's sign.
+ */
+export function scaleSplit(totalCents: number, parts: RulePart[]): { category: string | null; amountCents: number }[] {
+  const weight = parts.reduce((a, p) => a + Math.abs(p.cents), 0);
+  const size = Math.abs(totalCents);
+  if (!parts.length || weight === 0) return [];
+  const exact = parts.map((p) => (size * Math.abs(p.cents)) / weight);
+  const out = exact.map(Math.floor);
+  let left = size - out.reduce((a, b) => a + b, 0);
+  const order = exact.map((x, i) => [x - Math.floor(x), i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (const [, i] of order) {
+    if (left <= 0) break;
+    out[i] += 1;
+    left -= 1;
+  }
+  return parts.map((p, i) => ({ category: p.category, amountCents: totalCents < 0 ? -out[i] : out[i] }));
+}
+
+/** A rule's parts from its stored JSON; anything malformed is dropped. */
+export function readRuleParts(json: string): RulePart[] {
+  let list: unknown = [];
+  try {
+    list = JSON.parse(json);
+  } catch {}
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((p) =>
+    p && typeof p === "object" && (typeof p.category === "string" || p.category === null) && Number.isInteger(p.cents) && p.cents > 0
+      ? [{ category: p.category as string | null, cents: p.cents as number }]
+      : [],
+  );
+}
+
+/** A rule's parts after a category is renamed (to a name) or removed (to null). */
+export function renameRulePart(json: string, from: string, to: string | null): string {
+  return JSON.stringify(readRuleParts(json).map((p) => (p.category === from ? { ...p, category: to } : p)));
+}
