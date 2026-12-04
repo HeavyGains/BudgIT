@@ -121,3 +121,8 @@ export function filterQuery(f: ActivityFilter, change: Partial<ActivityFilter> =
   const s = out.toString();
   return s ? `?${s}` : "";
 }
+
+/** Activity for one category (null = Uncategorized), transfers left out so the count matches the category totals. */
+export function categoryHref(name: string | null): string {
+  return `/activity?${new URLSearchParams({ cat: name ?? "none", show: "money" })}`;
+}

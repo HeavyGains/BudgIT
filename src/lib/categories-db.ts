@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
-import { categories, questions, transactions, vendorRules, type Category } from "@/db/schema";
+import { accounts, categories, questions, transactions, vendorRules, type Category } from "@/db/schema";
 import { cleanCategoryName, swapChoice, type CategoryKind, type CategoryLists } from "./categories";
 import { refreshVendors } from "./vendors-db";
 
@@ -135,12 +135,19 @@ export async function removeCategory(db: Db, id: number, moveToId: number | null
   return null;
 }
 
-/** How many transactions sit in each category, for the Settings list. */
-export async function categoryCounts(db: Db): Promise<Map<string, number>> {
+/**
+ * Transactions and net total per category (null key = Uncategorized),
+ * leaving out transfers between your own accounts and archived accounts,
+ * so it matches what Activity shows for ?cat=…&show=money.
+ */
+export async function categoryTotals(db: Db): Promise<Map<string | null, CategoryTotal>> {
   const rows = await db
-    .select({ category: transactions.category, n: sql<number>`count(*)` })
+    .select({ category: transactions.category, n: sql<number>`count(*)`, cents: sql<number>`coalesce(sum(${transactions.amountCents}), 0)` })
     .from(transactions)
-    .where(sql`${transactions.category} is not null and coalesce(${transactions.flow}, 'normal') <> 'transfer'`)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .where(and(eq(accounts.archived, false), sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`))
     .groupBy(transactions.category);
-  return new Map(rows.map((r) => [r.category!, Number(r.n)]));
+  return new Map(rows.map((r) => [r.category, { count: Number(r.n), cents: Number(r.cents) }]));
 }
+
+export type CategoryTotal = { count: number; cents: number };

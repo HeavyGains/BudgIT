@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Screen } from "@/components/Screen";
 import { getDb } from "@/db";
 import type { Category } from "@/db/schema";
-import { categoryCounts, listCategories } from "@/lib/categories-db";
+import { categoryHref } from "@/lib/activity-filter";
+import { categoryTotals, listCategories } from "@/lib/categories-db";
 import { refreshVendors } from "@/lib/vendors-db";
 import { add, remove, rename } from "./actions";
 
@@ -19,7 +20,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
   const note = text(params.note);
   const db = await getDb();
   await refreshVendors(db);
-  const [list, counts] = await Promise.all([listCategories(db), categoryCounts(db)]);
+  const [list, counts] = await Promise.all([listCategories(db), categoryTotals(db)]);
   const groups: [string, Category[]][] = [
     ["Spending", list.filter((c) => c.kind === "spending")],
     ["Income", list.filter((c) => c.kind === "income")],
@@ -53,15 +54,15 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
           <h2>{title}</h2>
           <ul className="cat-list">
             {cats.map((c) => {
-              const n = counts.get(c.name) ?? 0;
+              const n = counts.get(c.name)?.count ?? 0;
               return (
                 <li key={c.id} className="cat-row">
                   <form action={rename} className="cat-form">
                     <input type="hidden" name="id" value={c.id} />
                     <input name="name" defaultValue={c.name} maxLength={40} required aria-label={`Name for ${c.name}`} />
-                    <span className="muted cat-count">
+                    <Link className="cat-count" href={categoryHref(c.name)}>
                       {n} {n === 1 ? "transaction" : "transactions"}
-                    </span>
+                    </Link>
                     <button className="button">Rename</button>
                   </form>
                   <details>

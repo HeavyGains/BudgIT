@@ -9,6 +9,7 @@ import {
   amountMatch,
   filterQuery,
   likePattern,
+  categoryHref,
   PAGE_SIZE,
   parseActivityFilter,
   type ActivityFilter,
@@ -235,6 +236,13 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
           </form>
 
           <section className="card">
+            {f.category && (
+              <div className="cat-head">
+                <h2>{f.category === "none" ? "Uncategorized" : f.category}</h2>
+                <Link href="/budget">All categories</Link>
+                <p className="muted">Tap a transaction to move it to another category. Turn off &ldquo;every transaction&rdquo; to change just that one.</p>
+              </div>
+            )}
             <p className="tx-summary">
               <span>
                 {total.toLocaleString("en-US")} transaction{total === 1 ? "" : "s"}
@@ -276,7 +284,18 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                       </form>
                       <Link className="tx-open" href={txHref(tx.id)} scroll={false}>{tx.vendor ?? tx.description}</Link>
                       <small className="muted">
-                        {tx.flow !== "transfer" && <> · <span className={tx.category ? "" : "tx-uncat"}>{tx.category ?? "Uncategorized"}</span></>} · {account}
+                        {tx.flow !== "transfer" && (
+                          <>
+                            {" · "}
+                            <Link
+                              className={`tx-cat${tx.category ? "" : " tx-uncat"}`}
+                              href={categoryHref(tx.category)}
+                            >
+                              {tx.category ?? "Uncategorized"}
+                            </Link>
+                          </>
+                        )}{" "}
+                        · {account}
                       </small>
                     </span>
                     <span className={`amount ${tx.flow === "transfer" ? "muted" : tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(tx.amountCents)}</span>
