@@ -26,6 +26,8 @@ export const DEFAULT_LINES: { label: string; category: string; scales: boolean }
   { label: "Dental", category: "Dental", scales: false },
   { label: "Vision", category: "Vision", scales: false },
   { label: "Life insurance", category: "Life insurance", scales: false },
+  // Part of the check sent to another bank account, like a spouse's. Only the rest reaches yours.
+  { label: "Other direct deposit", category: "Payments to people", scales: false },
 ];
 
 /** Take-home pay on the stub: gross minus every deduction. */

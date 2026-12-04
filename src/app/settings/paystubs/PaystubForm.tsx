@@ -59,7 +59,7 @@ export function PaystubForm({
     <form action={action} className="card stub-form">
       <h2>{employer} pay stub</h2>
       <p className="muted">
-        Type the numbers from one real pay stub. Leave a line blank if it isn&apos;t on yours. Every {employer} paycheck, past and future, is then split into gross pay and these deductions.
+        Type the numbers from one real pay stub. Leave a line blank if it isn&apos;t on yours. If part of your pay goes to another bank account, put it on &ldquo;Other direct deposit&rdquo;, so only the rest is expected here. Every {employer} paycheck, past and future, is then split into gross pay and these deductions.
       </p>
       <label>
         This stub is for the paycheck deposited
