@@ -239,7 +239,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
             {f.category && (
               <div className="cat-head">
                 <h2>{f.category === "none" ? "Uncategorized" : f.category}</h2>
-                <Link href="/budget">All categories</Link>
+                <Link href="/settings/categories">All categories</Link>
                 <p className="muted">Tap a transaction to move it to another category. Turn off &ldquo;every transaction&rdquo; to change just that one.</p>
               </div>
             )}

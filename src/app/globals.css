@@ -497,17 +497,14 @@ a.add-item { color: inherit; text-decoration: none; }
 .cat-remove label { display: grid; gap: 4px; }
 .cat-row summary.chip { width: fit-content; cursor: pointer; }
 
-/* Tap a category to see its transactions (Budget, Settings, Activity rows). */
+/* Tap a category to see its transactions (Settings > Categories, Activity rows). */
 .cat-hint { margin: -4px 0 8px; font-size: 0.8125rem; }
-.cat-totals { list-style: none; margin: 0; padding: 0; display: grid; font-size: 0.875rem; }
-.cat-totals li + li { border-top: 1px solid var(--border); }
-.cat-totals a {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: baseline;
-  min-height: 44px; padding: 10px 2px; color: inherit; text-decoration: none;
+.cat-open {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px;
+  border: 1px solid var(--border); border-radius: 999px; color: var(--text); text-decoration: none; font-size: 0.8125rem;
 }
-.cat-totals a:hover span:first-child { text-decoration: underline; }
-.cat-totals a:active { background: var(--surface-2); }
-.cat-totals small { font-size: 0.75rem; }
+.cat-open:hover, .cat-open:focus-visible { border-color: var(--primary); }
+.cat-open:active { background: var(--surface-2); }
 .tx-cat { position: relative; z-index: 1; color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
 .cat-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 8px; }
 .cat-head h2 { margin: 0; flex: 1 1 auto; }
