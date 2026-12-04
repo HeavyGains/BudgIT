@@ -42,11 +42,29 @@ export function guessMapping(header: string[], body: string[][], card: boolean):
   if (m.description < 0) m.description = names.findIndex((n) => n.includes("description"));
   if (m.amount >= 0) m.debit = m.credit = -1;
   // A card file with purchases as positive numbers needs its signs flipped.
-  if (card && m.amount >= 0) {
-    const values = body.map((r) => parseAmount(r[m.amount] ?? "")).filter((v): v is number => v !== null && v !== 0);
-    m.flip = values.filter((v) => v > 0).length > values.length / 2;
-  }
+  if (card && m.amount >= 0) m.flip = purchasesPositive(body, m);
   return m;
+}
+
+/**
+ * Payments and purchases tell the sign apart best: a payment shown as a
+ * negative number, or a sale as a positive one, means the file counts what
+ * you owe. With neither, most rows being positive means the same.
+ */
+function purchasesPositive(body: string[][], m: Mapping): boolean {
+  let vote = 0;
+  let positive = 0;
+  let counted = 0;
+  for (const r of body) {
+    const v = parseAmount(r[m.amount] ?? "");
+    if (!v) continue;
+    counted++;
+    if (v > 0) positive++;
+    const words = `${m.type >= 0 ? r[m.type] : ""} ${r[m.description] ?? ""}`.toLowerCase();
+    if (/\bpayment\b/.test(words)) vote += v < 0 ? 1 : -1;
+    else if (/\b(sale|purchase)\b/.test(words)) vote += v > 0 ? 1 : -1;
+  }
+  return vote !== 0 ? vote > 0 : positive > counted / 2;
 }
 
 /** "$1,234.56", "-12", "(12.34)" -> cents. */

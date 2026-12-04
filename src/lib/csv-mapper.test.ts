@@ -35,6 +35,17 @@ describe("column mapper", () => {
     ]);
   });
 
+  it("flips by payment and sale rows even when signs are evenly split", () => {
+    const even = [
+      "Date,Description,Type,Amount",
+      "11/13/2026,PAYPAL *SHOP,Sale,277.79",
+      "11/13/2026,Interest Charge on Purcha,Other,22.35",
+      "11/08/2026,SOFI REWARDS CREDIT,Return Credit,-18.67",
+      "11/07/2026,SOFI INSTANT PAYMENT,Payment,-800.00",
+    ].join("\n");
+    expect(setup(even, true).flip).toBe(true);
+  });
+
   it("does not flip a checking file", () => {
     expect(setup(CARD, false).flip).toBe(false);
   });
