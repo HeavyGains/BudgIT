@@ -281,3 +281,49 @@ export const paystubs = sqliteTable("paystubs", {
 });
 
 export type PaystubRow = typeof paystubs.$inferSelect;
+
+/**
+ * A repeating bill BudgIT found in your history, like rent or Spotify.
+ * Detection refreshes the found fields after each import; your choices
+ * (status, amount, next date) are kept. One vendor can have more than one
+ * bill, like two Adobe plans; they are told apart by cadence and amount.
+ */
+export const bills = sqliteTable(
+  "bills",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** vendorKey, lowercased, like vendor_rules.match. */
+    match: text("match").notNull(),
+    /** The vendor's name as shown. */
+    vendor: text("vendor").notNull(),
+    /** Category of the latest charge, or the split's categories joined with " + ". */
+    category: text("category"),
+    cadence: text("cadence").notNull(),
+    /** Same amount each time. */
+    fixed: integer("fixed", { mode: "boolean" }).notNull(),
+    /** Positive cents: what the next one will likely be, and the recent range. */
+    typicalCents: integer("typical_cents").notNull(),
+    lowCents: integer("low_cents").notNull(),
+    highCents: integer("high_cents").notNull(),
+    anchorDay: integer("anchor_day").notNull(),
+    firstDate: text("first_date").notNull(),
+    lastDate: text("last_date").notNull(),
+    nextDate: text("next_date").notNull(),
+    count: integer("count").notNull(),
+    confidence: text("confidence").$type<"high" | "medium" | "low">().notNull(),
+    /** JSON array of the transaction ids it was found from, oldest first. */
+    txIds: text("tx_ids").notNull().default("[]"),
+    /** False once the charges seem to have stopped coming. */
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    /** suggested until you confirm it; ignored when you said it is not a bill. */
+    status: text("status").$type<"suggested" | "confirmed" | "ignored">().notNull().default("suggested"),
+    /** Your amount, used instead of the typical one. */
+    userCents: integer("user_cents"),
+    /** Your next due date, used until a charge on or after it shows up. */
+    userNextDate: text("user_next_date"),
+    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [index("bills_match").on(t.match)],
+);
+
+export type BillRow = typeof bills.$inferSelect;
