@@ -2,9 +2,9 @@ import "server-only";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { questions, transactions, type Question } from "@/db/schema";
-import { ANSWER_SCHEMA, CONFIDENT, readAnswer, SUGGEST_MODEL, SYSTEM_PROMPT, userPrompt, type UnknownVendor } from "./ai-suggest";
+import { answerSchema, CONFIDENT, readAnswer, SUGGEST_MODEL, SYSTEM_PROMPT, userPrompt, type UnknownVendor } from "./ai-suggest";
 import { askJson } from "./ai";
-import { CATEGORIES } from "./vendors";
+import { categoryLists, isCategory } from "./categories-db";
 import { refreshVendors, setVendorRule } from "./vendors-db";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
@@ -45,16 +45,18 @@ export async function unknownVendors(db: Db): Promise<UnknownVendor[]> {
 /** Asks the AI about every unknown vendor and files a question for each. Returns how many were added. */
 export async function askAboutVendors(db: Db): Promise<number> {
   const vendors = await unknownVendors(db);
+  if (!vendors.length) return 0;
+  const { all } = await categoryLists(db);
   let added = 0;
   for (let i = 0, calls = 0; i < vendors.length && calls < MAX_CALLS; i += BATCH, calls++) {
     const batch = vendors.slice(i, i + BATCH);
     const answer = await askJson(db, "vendor-suggest", {
       model: SUGGEST_MODEL,
       system: SYSTEM_PROMPT,
-      prompt: userPrompt(batch),
-      schema: ANSWER_SCHEMA,
+      prompt: userPrompt(batch, all),
+      schema: answerSchema(all),
     });
-    const suggestions = readAnswer(answer, batch);
+    const suggestions = readAnswer(answer, batch, all);
     if (!suggestions.length) continue;
     await db
       .insert(questions)
@@ -104,7 +106,7 @@ export async function openQuestions(db: Db): Promise<OpenQuestion[]> {
 
 /** Your answer becomes the vendor's rule: its name and category for every row, past and future. */
 export async function answerQuestion(db: Db, id: number, answer: { category: string; name: string | null }) {
-  if (!CATEGORIES.includes(answer.category)) return;
+  if (!(await isCategory(db, answer.category))) return;
   const [q] = await db.select().from(questions).where(eq(questions.id, id));
   if (!q || q.status !== "open") return;
   await setVendorRule(db, q.subject, { vendor: answer.name, category: answer.category }, true);

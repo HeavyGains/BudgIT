@@ -186,3 +186,18 @@ export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
 });
+
+/**
+ * Your budget categories, editable in Settings. Seeded with BudgIT's
+ * starting list. builtin is the starting name a category came from, so
+ * BudgIT's keyword guesses follow it through a rename.
+ */
+export const categories = sqliteTable("categories", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull().unique(),
+  kind: text("kind").$type<"spending" | "income">().notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  builtin: text("builtin").unique(),
+});
+
+export type Category = typeof categories.$inferSelect;

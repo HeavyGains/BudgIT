@@ -7,7 +7,8 @@ import { formatMicros } from "@/lib/ai-cost";
 import { CONFIDENT } from "@/lib/ai-suggest";
 import { formatCents } from "@/lib/money";
 import { openQuestions, settledCount, unknownVendors, type OpenQuestion } from "@/lib/questions-db";
-import { INCOME, SPENDING } from "@/lib/vendors";
+import type { CategoryLists } from "@/lib/categories";
+import { categoryLists } from "@/lib/categories-db";
 import { refreshVendors } from "@/lib/vendors-db";
 import { acceptAll, answer, askVendors } from "./actions";
 
@@ -21,12 +22,13 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
   const note = typeof params.note === "string" ? params.note.slice(0, 200) : null;
   const db = await getDb();
   await refreshVendors(db);
-  const [open, unknown, settled, spend, cap] = await Promise.all([
+  const [open, unknown, settled, spend, cap, cats] = await Promise.all([
     openQuestions(db),
     unknownVendors(db),
     settledCount(db),
     monthSpend(db),
     monthlyCap(db),
+    categoryLists(db),
   ]);
   const ready = aiConfigured();
   const sure = open.filter((q) => q.suggestion && (q.confidence ?? 0) >= CONFIDENT).length;
@@ -81,7 +83,7 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
       {open.length > 0 ? (
         <ul className="question-list">
           {open.map((q) => (
-            <QuestionCard key={q.id} q={q} />
+            <QuestionCard key={q.id} q={q} cats={cats} />
           ))}
         </ul>
       ) : (
@@ -102,7 +104,7 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
   );
 }
 
-function QuestionCard({ q }: { q: OpenQuestion }) {
+function QuestionCard({ q, cats }: { q: OpenQuestion; cats: CategoryLists }) {
   const renamed = q.suggestedName && q.suggestedName !== q.subject;
   return (
     <li className="card question">
@@ -139,12 +141,12 @@ function QuestionCard({ q }: { q: OpenQuestion }) {
               Something else…
             </option>
             <optgroup label="Spending">
-              {SPENDING.map((c) => (
+              {cats.spending.map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </optgroup>
             <optgroup label="Income">
-              {INCOME.map((c) => (
+              {cats.income.map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </optgroup>

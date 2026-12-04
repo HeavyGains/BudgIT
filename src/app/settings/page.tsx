@@ -48,6 +48,15 @@ export default async function SettingsPage() {
       </section>
       <section className="card setting">
         <div>
+          <h2>Categories</h2>
+          <p className="muted">Add, rename or remove the budget categories transactions are sorted into.</p>
+        </div>
+        <Link href="/settings/categories" className="button">
+          Edit categories
+        </Link>
+      </section>
+      <section className="card setting">
+        <div>
           <h2>AI cost</h2>
           <p className="muted">
             This month: <span className="amount">{formatMicros(spend.micros)}</span> over {spend.calls}{" "}

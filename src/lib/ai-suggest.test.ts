@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readAnswer, userPrompt, type UnknownVendor } from "./ai-suggest";
+import { CATEGORIES } from "./vendors";
 
 const vendors: UnknownVendor[] = [
   { vendorKey: "Lunada Garden Bist", description: "TST*LUNADA GARDEN BIST", type: "DEBIT_CARD", count: 2, totalCents: -17324, lastDate: "2026-11-20" },
@@ -8,7 +9,7 @@ const vendors: UnknownVendor[] = [
 
 describe("userPrompt", () => {
   it("sends descriptions and totals by id, with the category list", () => {
-    const p = userPrompt(vendors);
+    const p = userPrompt(vendors, CATEGORIES);
     expect(p).toContain("Payments to people");
     expect(p).toContain('{"id":0,"description":"TST*LUNADA GARDEN BIST","type":"DEBIT_CARD","count":2,"total":"-173.24","latest":"2026-11-20"}');
   });
@@ -26,6 +27,7 @@ describe("readAnswer", () => {
         ],
       },
       vendors,
+      CATEGORIES,
     );
     expect(out).toEqual([
       { vendorKey: "Lunada Garden Bist", suggestedName: "Lunada Garden Bistro", suggestion: "Dining", choices: ["Travel", "Entertainment"], confidence: 1, note: "Restaurant" },
@@ -34,7 +36,7 @@ describe("readAnswer", () => {
   });
 
   it("returns nothing for a malformed answer", () => {
-    expect(readAnswer(null, vendors)).toEqual([]);
-    expect(readAnswer({ vendors: "no" }, vendors)).toEqual([]);
+    expect(readAnswer(null, vendors, CATEGORIES)).toEqual([]);
+    expect(readAnswer({ vendors: "no" }, vendors, CATEGORIES)).toEqual([]);
   });
 });

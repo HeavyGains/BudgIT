@@ -65,4 +65,12 @@ describe("label", () => {
       category: "Housing",
     });
   });
+
+  it("follows a renamed category and drops a removed one", () => {
+    const names = new Map([["Dining", "Eating out"]]);
+    const cafe = { description: "TST*NAUTICAL BEAN - MO", type: "DEBIT_CARD", amountCents: -500 };
+    expect(label(cafe, new Map(), names).category).toBe("Eating out");
+    expect(label({ ...cafe, description: "TARGET 123" }, new Map(), names).category).toBeNull();
+    expect(label(cafe, new Map()).category).toBe("Dining");
+  });
 });

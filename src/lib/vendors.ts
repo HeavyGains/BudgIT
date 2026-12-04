@@ -5,6 +5,11 @@
  * (vendor rules) win over these guesses. AI help for unknowns comes later.
  */
 
+/**
+ * BudgIT’s starting categories. Your own list lives in the categories
+ * table (edited in Settings); the keyword guesses below use these names,
+ * and each one follows its category through a rename.
+ */
 export const SPENDING = [
   "Housing", "Utilities", "Phone & internet", "Groceries", "Dining", "Gas & fuel", "Auto",
   "Insurance", "Subscriptions", "Shopping", "Home & garden", "Health", "Fitness", "Personal care",
@@ -118,14 +123,20 @@ export type VendorRule = { match: string; vendor: string | null; category: strin
 
 export type Labels = { vendorKey: string; vendor: string; category: string | null };
 
-/** Vendor and category for one row: your rule first, then the guess. */
+/**
+ * Vendor and category for one row: your rule first, then the guess.
+ * names maps a starting category to what you call it now; a guess whose
+ * category you removed comes back as null.
+ */
 export function label(
   tx: { description: string; type: string; amountCents: number },
   rules: Map<string, VendorRule>,
+  names?: Map<string, string>,
 ): Labels {
   const vendorKey = cleanVendor(tx.description, tx.type);
   const rule = rules.get(vendorKey.toLowerCase());
   const vendor = rule?.vendor || vendorKey;
-  const category = rule?.category ?? guessCategory(vendor, tx.type, tx.amountCents) ?? guessCategory(vendorKey, tx.type, tx.amountCents);
+  const guess = guessCategory(vendor, tx.type, tx.amountCents) ?? guessCategory(vendorKey, tx.type, tx.amountCents);
+  const category = rule?.category ?? (guess && names ? (names.get(guess) ?? null) : guess);
   return { vendorKey, vendor, category };
 }

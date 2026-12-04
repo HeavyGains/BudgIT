@@ -1,10 +1,16 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import type { getDb } from "@/db";
-import { transactions, vendorRules } from "@/db/schema";
+import { categories, transactions, vendorRules } from "@/db/schema";
 import { label, type VendorRule } from "./vendors";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
+
+/** Starting category name to the name you use now, for BudgIT’s keyword guesses. */
+export async function guessNames(db: Db): Promise<Map<string, string>> {
+  const rows = await db.select({ builtin: categories.builtin, name: categories.name }).from(categories);
+  return new Map(rows.flatMap((r) => (r.builtin ? [[r.builtin, r.name] as [string, string]] : [])));
+}
 
 async function ruleMap(db: Db): Promise<Map<string, VendorRule>> {
   const rows = await db.select().from(vendorRules);
@@ -17,7 +23,7 @@ async function ruleMap(db: Db): Promise<Map<string, VendorRule>> {
  * on each Activity visit, so imports and new rules show up right away.
  */
 export async function refreshVendors(db: Db): Promise<number> {
-  const [rows, rules] = await Promise.all([
+  const [rows, rules, names] = await Promise.all([
     db
       .select({
         id: transactions.id,
@@ -31,9 +37,10 @@ export async function refreshVendors(db: Db): Promise<number> {
       })
       .from(transactions),
     ruleMap(db),
+    guessNames(db),
   ]);
   const changed = rows.flatMap((r) => {
-    const l = label(r, rules);
+    const l = label(r, rules, names);
     const category = r.categoryByUser ? r.category : l.category;
     return l.vendorKey !== r.vendorKey || l.vendor !== r.vendor || category !== r.category
       ? [{ id: r.id, vendorKey: l.vendorKey, vendor: l.vendor, category }]

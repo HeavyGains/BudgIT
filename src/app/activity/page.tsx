@@ -15,7 +15,8 @@ import {
 } from "@/lib/activity-filter";
 import { formatCents } from "@/lib/money";
 import { refreshTransfers } from "@/lib/transfers-db";
-import { INCOME, SPENDING } from "@/lib/vendors";
+import type { CategoryLists } from "@/lib/categories";
+import { categoryLists } from "@/lib/categories-db";
 import { refreshVendors } from "@/lib/vendors-db";
 import { saveVendor, toggleTransfer } from "./actions";
 import { TxSheet } from "./TxSheet";
@@ -85,6 +86,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const db = await getDb();
   await refreshTransfers(db);
   await refreshVendors(db);
+  const cats = await categoryLists(db);
 
   const [rows, [summary], accountList, typeList, files, [open]] = await Promise.all([
     db
@@ -188,7 +190,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   Category
                   <select name="cat" defaultValue={f.category ?? ""}>
                     <option value="">All categories</option>
-                    <CategoryOptions />
+                    <CategoryOptions cats={cats} />
                     <option value="none">Uncategorized</option>
                   </select>
                 </label>
@@ -296,7 +298,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       )}
       {open && (
         <TxSheet closeHref={`/activity${listQuery}`} title={`Details for ${open.tx.vendor ?? open.tx.description}`}>
-          <TxDetails tx={open.tx} account={open.account} file={open.file} pair={pair} pairHref={pair ? txHref(pair.tx.id) : ""} />
+          <TxDetails cats={cats} tx={open.tx} account={open.account} file={open.file} pair={pair} pairHref={pair ? txHref(pair.tx.id) : ""} />
         </TxSheet>
       )}
       {files.length > 0 && (
@@ -319,12 +321,14 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
 
 /** What the sheet shows for one transaction. */
 function TxDetails({
+  cats,
   tx,
   account,
   file,
   pair,
   pairHref,
 }: {
+  cats: CategoryLists;
   tx: Transaction;
   account: string;
   file: Import | null;
@@ -391,7 +395,7 @@ function TxDetails({
           Category
           <select name="category" defaultValue={tx.category ?? ""}>
             <option value="">Let BudgIT decide</option>
-            <CategoryOptions />
+            <CategoryOptions cats={cats} />
           </select>
         </label>
         <label className="tx-every">
@@ -406,14 +410,14 @@ function TxDetails({
 }
 
 /** Every category as select options, spending first. */
-function CategoryOptions() {
+function CategoryOptions({ cats }: { cats: CategoryLists }) {
   return (
     <>
       <optgroup label="Spending">
-        {SPENDING.map((c) => <option key={c} value={c}>{c}</option>)}
+        {cats.spending.map((c) => <option key={c} value={c}>{c}</option>)}
       </optgroup>
       <optgroup label="Income">
-        {INCOME.map((c) => <option key={c} value={c}>{c}</option>)}
+        {cats.income.map((c) => <option key={c} value={c}>{c}</option>)}
       </optgroup>
     </>
   );

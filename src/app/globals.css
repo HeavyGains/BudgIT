@@ -481,3 +481,18 @@ a.add-item { color: inherit; text-decoration: none; }
 .button--quiet { background: transparent; border-color: transparent; color: var(--text-muted); }
 .notice-card { border-color: var(--warning); }
 .cap-form input { width: 7rem; min-height: 40px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font-family: var(--font-num); }
+
+/* Categories (Settings) */
+.cat-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cat-row { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--border); }
+.cat-row:first-child { border-top: 0; }
+.cat-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.875rem; }
+.cat-form input:not([type="hidden"]), .cat-form select {
+  min-height: 40px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text); font: inherit;
+}
+.cat-form input[name="name"] { flex: 1 1 12rem; min-width: 0; }
+.cat-count { font-size: 0.8125rem; }
+.cat-remove { margin-top: 8px; }
+.cat-remove label { display: grid; gap: 4px; }
+.cat-row summary.chip { width: fit-content; cursor: pointer; }
