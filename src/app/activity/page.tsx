@@ -18,8 +18,9 @@ import { formatCents } from "@/lib/money";
 import { refreshTransfers } from "@/lib/transfers-db";
 import type { CategoryLists } from "@/lib/categories";
 import { categoryLists } from "@/lib/categories-db";
+import { getPaystub } from "@/lib/paystubs-db";
 import { getSplitRule } from "@/lib/split-rules-db";
-import { categoryShare, inCategory, splitsFor } from "@/lib/splits-db";
+import { categoryShare, inCategory, splitSide, splitsFor } from "@/lib/splits-db";
 import { refreshVendors } from "@/lib/vendors-db";
 import { saveVendor, toggleTransfer } from "./actions";
 import { SplitEditor } from "./SplitEditor";
@@ -94,7 +95,11 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const where = and(...conditions(f));
   const catName = f.category === "none" ? null : f.category;
   // In a category view a split row only counts its pieces in that category.
-  const share = f.category ? categoryShare(catName) : sql<number>`${transactions.amountCents}`;
+  const share = f.category ? categoryShare(catName) : null;
+  // Otherwise money in and out count split pieces by their own sign, so a paycheck
+  // split by a pay stub adds gross pay to money in and its deductions to money out.
+  const inShare = share ?? splitSide("in");
+  const outShare = share ?? splitSide("out");
   const db = await getDb();
   await refreshTransfers(db);
   await refreshVendors(db);
@@ -112,8 +117,8 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       .select({
         count: sql<number>`count(*)`,
         // Transfers move money between your own accounts, so they are not totalled.
-        inCents: sql<number>`coalesce(sum(case when ${share} > 0 and ${notTransfer} then ${share} end), 0)`,
-        outCents: sql<number>`coalesce(sum(case when ${share} < 0 and ${notTransfer} then ${share} end), 0)`,
+        inCents: sql<number>`coalesce(sum(case when ${inShare} > 0 and ${notTransfer} then ${inShare} end), 0)`,
+        outCents: sql<number>`coalesce(sum(case when ${outShare} < 0 and ${notTransfer} then ${outShare} end), 0)`,
         transfers: sql<number>`coalesce(sum(case when ${transactions.flow} = 'transfer' then 1 end), 0)`,
       })
       .from(transactions)
@@ -150,6 +155,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     : [];
   const splits = await splitsFor(db, [...rows.map((r) => r.tx.id), ...(open ? [open.tx.id] : [])]);
   const hasRule = open?.tx.vendorKey ? (await getSplitRule(db, open.tx.vendorKey)) !== null : false;
+  const hasStub = open?.tx.vendorKey && open.tx.amountCents > 0 ? (await getPaystub(db, open.tx.vendorKey)) !== null : false;
   const listQuery = filterQuery(f);
   const txHref = (id: number) => `/activity${listQuery ? `${listQuery}&` : "?"}tx=${id}`;
 
@@ -320,7 +326,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                         · {account}
                       </small>
                     </span>
-                    <span className={`amount ${tx.flow === "transfer" ? "muted" : tx.amountCents < 0 ? "amount--out" : "amount--in"}`}>
+                    <span className={`amount ${tx.flow === "transfer" ? "muted" : (part ?? tx.amountCents) < 0 ? "amount--out" : "amount--in"}`}>
                       {formatCents(part ?? tx.amountCents)}
                       {part !== null && <small className="muted tx-split-of">of {formatCents(tx.amountCents)}</small>}
                     </span>
@@ -343,7 +349,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       )}
       {open && (
         <TxSheet closeHref={`/activity${listQuery}`} title={`Details for ${open.tx.vendor ?? open.tx.description}`}>
-          <TxDetails cats={cats} hasRule={hasRule} pieces={splits.get(open.tx.id) ?? []} tx={open.tx} account={open.account} file={open.file} pair={pair} pairHref={pair ? txHref(pair.tx.id) : ""} />
+          <TxDetails cats={cats} hasRule={hasRule} hasStub={hasStub} pieces={splits.get(open.tx.id) ?? []} tx={open.tx} account={open.account} file={open.file} pair={pair} pairHref={pair ? txHref(pair.tx.id) : ""} />
         </TxSheet>
       )}
       {files.length > 0 && (
@@ -368,6 +374,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
 function TxDetails({
   cats,
   hasRule,
+  hasStub,
   pieces,
   tx,
   account,
@@ -377,6 +384,8 @@ function TxDetails({
 }: {
   cats: CategoryLists;
   hasRule: boolean;
+  /** True when the vendor is an employer with a pay stub. */
+  hasStub: boolean;
   pieces: TransactionSplit[];
   tx: Transaction;
   account: string;
@@ -449,8 +458,19 @@ function TxDetails({
           <button className="button" name="transfer" value="auto">↺ Undo my change</button>
         )}
       </form>
-      {!transfer && (
+      {!transfer && hasStub && pieces.some((p) => p.byRule) ? (
         <section className="tx-split">
+          <p className="muted">Split by your {tx.vendor ?? "employer"} pay stub into gross pay and what came out of it.</p>
+          <Link className="button" href={stubHref(tx)}>Edit pay stub</Link>
+        </section>
+      ) : !transfer && (
+        <section className="tx-split">
+          {tx.amountCents > 0 && tx.vendorKey && (tx.type === "DIRECT_DEPOSIT" || tx.category === "Paycheck") && (
+            <p className="tx-stub-link">
+              <Link href={stubHref(tx)}>{hasStub ? "Edit pay stub" : "Add pay stub"}</Link>
+              <small className="muted"> Count taxes, 401(k) and insurance from your gross pay.</small>
+            </p>
+          )}
           <SplitEditor
             key={pieces.map((p) => `${p.id}:${p.category}:${p.amountCents}`).join("|") || "none"}
             id={tx.id}
@@ -488,6 +508,11 @@ function TxDetails({
       </form>
     </>
   );
+}
+
+/** The pay stub form for this paycheck's employer, with this paycheck picked. */
+function stubHref(tx: Transaction) {
+  return `/settings/paystubs?employer=${encodeURIComponent((tx.vendorKey ?? "").toLowerCase())}&tx=${tx.id}`;
 }
 
 /** Every category as select options, spending first. */

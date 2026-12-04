@@ -257,3 +257,27 @@ export const splitRules = sqliteTable("split_rules", {
 });
 
 export type SplitRuleRow = typeof splitRules.$inferSelect;
+
+/**
+ * A pay stub for one employer: gross pay and what comes out of it, typed
+ * once from a real stub. Every paycheck deposit from that employer is
+ * split into gross pay (income) and the deductions (spending), so taxes,
+ * benefits and savings count where they belong. Lines marked scales grow
+ * and shrink with the paycheck, like taxes on overtime; the rest stay fixed.
+ */
+export const paystubs = sqliteTable("paystubs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** vendorKey, lowercased, like vendor_rules.match. */
+  match: text("match").notNull().unique(),
+  /** The employer's name as shown, like "Lockheed Martin". */
+  employer: text("employer").notNull(),
+  /** Gross pay on the example stub. */
+  grossCents: integer("gross_cents").notNull(),
+  /** The income category gross pay counts in, like "Paycheck". */
+  incomeCategory: text("income_category"),
+  /** JSON array of { label, category, cents, scales }: the deductions on the example stub. */
+  lines: text("lines").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+});
+
+export type PaystubRow = typeof paystubs.$inferSelect;

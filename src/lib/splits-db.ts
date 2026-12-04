@@ -27,6 +27,16 @@ export function categoryShare(category: string | null): SQL<number> {
   return sql<number>`(case when ${isSplit} then (select coalesce(sum(${transactionSplits.amountCents}), 0) from ${transactionSplits} where ${transactionSplits.transactionId} = ${transactions.id} and ${piece}) else ${transactions.amountCents} end)`;
 }
 
+/**
+ * The money in (or out) of each row: its amount when it is that way, or
+ * for a split row the sum of its pieces that way. A paycheck split by a
+ * pay stub has gross pay in and its deductions out.
+ */
+export function splitSide(side: "in" | "out"): SQL<number> {
+  const way = side === "in" ? sql`> 0` : sql`< 0`;
+  return sql<number>`(case when ${isSplit} then (select coalesce(sum(${transactionSplits.amountCents}), 0) from ${transactionSplits} where ${transactionSplits.transactionId} = ${transactions.id} and ${transactionSplits.amountCents} ${way}) when ${transactions.amountCents} ${way} then ${transactions.amountCents} else 0 end)`;
+}
+
 /** The pieces of one transaction, in the order you typed them. Empty when it is not split. */
 export async function getSplits(db: Db, transactionId: number): Promise<TransactionSplit[]> {
   return db

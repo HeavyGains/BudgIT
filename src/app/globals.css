@@ -418,6 +418,36 @@ a.add-item { color: inherit; text-decoration: none; }
 .split-pieces { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .split-pieces li { display: flex; justify-content: space-between; gap: 12px; }
 .tx-split-of { display: block; font-size: 0.6875rem; }
+.tx-stub-link { margin: 0 0 8px; }
+.tx-stub-link small { display: block; }
+/* Pay stubs */
+.stub-form { display: grid; gap: 10px; font-size: 0.875rem; }
+.stub-form h2, .stub-form h3 { margin: 0; }
+.stub-form > label, .stub-gross label { display: grid; gap: 4px; }
+.stub-gross { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stub-form select, .stub-form input:not([type=checkbox]) {
+  min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font: inherit; width: 100%; min-width: 0;
+}
+.stub-form input[inputmode="decimal"] { text-align: right; font-family: var(--font-num); }
+.stub-form > .button { justify-self: start; }
+.stub-lines { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.stub-lines li {
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 7.5em auto auto; gap: 6px; align-items: center;
+}
+.stub-scales { display: flex; align-items: center; gap: 4px; font-size: 0.75rem; white-space: nowrap; }
+.stub-sum { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 4px 0; }
+.stub-sum dt, .stub-sum dd { margin: 0; }
+.stub-sum dd { text-align: right; }
+.stub-sum dt:last-of-type, .stub-sum dd:last-of-type { font-weight: 600; }
+.stub-card { display: grid; gap: 8px; }
+.stub-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.stub-card-head h2 { margin: 0; }
+@media (max-width: 640px) {
+  .stub-lines li { grid-template-columns: minmax(0, 1fr) 7.5em auto; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .stub-lines li select { grid-column: 1 / -1; grid-row: 2; }
+  .stub-lines li .stub-scales { grid-column: 1 / -1; grid-row: 3; }
+}
 .tx-uncat { font-style: italic; }
 .preview .button { justify-self: start; }
 .activity-search { display: grid; gap: 6px; padding: 12px 14px; }

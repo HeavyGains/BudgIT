@@ -1,18 +1,25 @@
 import "server-only";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
-import { accounts, categories, categoryGroups, questions, splitRules, transactionSplits, transactions, vendorRules, type Category, type CategoryGroup } from "@/db/schema";
+import { accounts, categories, categoryGroups, paystubs, questions, splitRules, transactionSplits, transactions, vendorRules, type Category, type CategoryGroup } from "@/db/schema";
 import { cleanCategoryName, layoutProblem, swapChoice, type CategoryKind, type CategoryLayout, type CategoryLists } from "./categories";
+import { renameLines } from "./paystubs";
 import { renameRulePart } from "./splits";
 import { refreshVendors } from "./vendors-db";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
-/** Points every vendor split rule's from part at to (null = Uncategorized). */
+/** Points every vendor split rule's and pay stub's from part at to (null = Uncategorized). */
 async function renameInSplitRules(tx: Pick<Db, "select" | "update">, from: string, to: string | null) {
   for (const r of await tx.select().from(splitRules)) {
     const parts = renameRulePart(r.parts, from, to);
     if (parts !== r.parts) await tx.update(splitRules).set({ parts }).where(eq(splitRules.id, r.id));
+  }
+  // Pay stubs too: their deduction lines and the category gross pay counts in.
+  for (const p of await tx.select().from(paystubs)) {
+    const lines = renameLines(p.lines, from, to);
+    const incomeCategory = p.incomeCategory === from ? to : p.incomeCategory;
+    if (lines !== p.lines || incomeCategory !== p.incomeCategory) await tx.update(paystubs).set({ lines, incomeCategory }).where(eq(paystubs.id, p.id));
   }
 }
 

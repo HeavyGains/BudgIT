@@ -57,6 +57,15 @@ export default async function SettingsPage() {
       </section>
       <section className="card setting">
         <div>
+          <h2>Pay stubs</h2>
+          <p className="muted">Taxes, 401(k), HSA and insurance taken out of your paycheck, so they count as spending.</p>
+        </div>
+        <Link href="/settings/paystubs" className="button">
+          Edit pay stubs
+        </Link>
+      </section>
+      <section className="card setting">
+        <div>
           <h2>AI cost</h2>
           <p className="muted">
             This month: <span className="amount">{formatMicros(spend.micros)}</span> over {spend.calls}{" "}
