@@ -9,7 +9,7 @@ import { budgetLabel, listBudgets, TRANSFERS, type Budget } from "@/lib/budgets-
 import { listCategories, listGroups } from "@/lib/categories-db";
 import { formatCents } from "@/lib/money";
 import { refreshVendors } from "@/lib/vendors-db";
-import { flipExclude, setBudget } from "./actions";
+import { flipExclude, moveCharge, setBudget } from "./actions";
 
 export const metadata: Metadata = { title: "Budget" };
 export const dynamic = "force-dynamic";
@@ -34,6 +34,8 @@ export default async function BudgetPage() {
   const [list, groupRows, cats] = await Promise.all([listBudgets(db), listGroups(db), listCategories(db)]);
   // Budgets sit under their category's major group; transfers and Uncategorized go last.
   const groupOf = new Map(cats.map((c) => [c.name, c.groupId]));
+  // Every category to move a charge to, under its group.
+  const catOptions = groupRows.map((g) => ({ name: g.name, cats: cats.filter((c) => c.groupId === g.id).map((c) => c.name) })).filter((g) => g.cats.length);
   const groups = [...groupRows.map((g) => ({ key: String(g.id), name: g.name, id: g.id as number | null })), { key: "other", name: "Other", id: null }]
     .map((g) => {
       const items = list.filter((b) => (b.category === null || b.category === TRANSFERS || !groupRows.some((r) => r.id === groupOf.get(b.category!)) ? null : groupOf.get(b.category!)) === g.id);
@@ -161,10 +163,40 @@ export default async function BudgetPage() {
                       return (
                         <li key={`${s.txId}-${i}`} className={out ? "budget-tx--out" : s.bill ? "budget-tx--bill" : undefined}>
                           <span className="muted">{shortDate(s.date, today)}</span>
-                          <span className="budget-tx-name">
-                            {s.vendor}
-                            {s.account === "card" && <span className="muted"> · card</span>}
-                          </span>
+                          {s.category === TRANSFERS ? (
+                            <span className="budget-tx-name">{s.vendor}</span>
+                          ) : s.split ? (
+                            <Link className="budget-tx-name" href={`/activity?tx=${s.txId}`} title="Split across categories: change it in Activity">
+                              {s.vendor} <span className="muted">· split</span>
+                            </Link>
+                          ) : (
+                            <details className="budget-move">
+                              <summary className="budget-tx-name" title="Change category">
+                                {s.vendor}
+                                {s.account === "card" && <span className="muted"> · card</span>}
+                              </summary>
+                              <form action={moveCharge} className="budget-move-form">
+                                <input type="hidden" name="tx" value={s.txId} />
+                                <label>
+                                  Category
+                                  <select name="category" defaultValue={s.category ?? ""}>
+                                    {!s.category && <option value="">Uncategorized</option>}
+                                    {catOptions.map((g) => (
+                                      <optgroup key={g.name} label={g.name}>
+                                        {g.cats.map((c) => (
+                                          <option key={c}>{c}</option>
+                                        ))}
+                                      </optgroup>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="budget-move-every">
+                                  <input type="checkbox" name="every" value="1" /> Every charge from {s.vendor}
+                                </label>
+                                <button className="button button--primary">Move</button>
+                              </form>
+                            </details>
+                          )}
                           <span className="amount">{formatCents(-s.cents)}</span>
                           {s.bill ? (
                             <Link className="muted budget-tx-act" href="/bills">

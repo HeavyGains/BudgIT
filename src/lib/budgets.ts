@@ -16,6 +16,8 @@ export type Spend = {
   cents: number;
   /** Where it was paid from. */
   account: "checking" | "card" | "other";
+  /** Split across categories; this is one piece. */
+  split?: boolean;
   /** Part of a bill BudgIT tracks: forecast as the bill, so left out here. */
   bill: boolean;
 };

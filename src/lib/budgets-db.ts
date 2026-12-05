@@ -72,10 +72,11 @@ async function spends(db: Db, end: string): Promise<Spend[]> {
   const pieces = await splitsFor(db, rows.map((r) => r.id));
   const isSpending = new Set(spending);
   return transfers.concat(rows.flatMap((r) => {
+    const split = pieces.has(r.id);
     const parts = pieces.get(r.id)?.filter((p) => p.amountCents < 0).map((p) => ({ category: p.category, cents: -p.amountCents })) ?? [{ category: r.category, cents: -r.cents }];
     return parts
       .filter((p) => p.category === null || isSpending.has(p.category))
-      .map((p) => ({ txId: r.id, date: r.date, vendor: r.vendor ?? "", category: p.category, cents: p.cents, account: kind.get(r.accountId) ?? "other", bill: billTx.has(r.id) }));
+      .map((p) => ({ txId: r.id, date: r.date, vendor: r.vendor ?? "", category: p.category, cents: p.cents, account: kind.get(r.accountId) ?? "other", bill: billTx.has(r.id), split }));
   }));
 }
 

@@ -3,6 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
 import { saveBudget, toggleExclude, type Pattern } from "@/lib/budgets-db";
+import { isCategory } from "@/lib/categories-db";
+import { saveVendorChoice } from "@/lib/vendors-db";
+import { vendorRules, transactions } from "@/db/schema";
+import { eq } from "drizzle-orm";
 import { parseCents } from "@/lib/money";
 
 function done() {
@@ -31,4 +35,19 @@ export async function flipExclude(form: FormData) {
   if (!Number.isInteger(tx) || tx <= 0) return;
   await toggleExclude(await getDb(), String(form.get("category") ?? ""), tx);
   done();
+}
+
+/** Moves one charge (or every charge from its vendor) to another category, keeping any name you gave the vendor. */
+export async function moveCharge(form: FormData) {
+  const tx = Number(form.get("tx"));
+  const category = String(form.get("category") ?? "");
+  if (!Number.isInteger(tx) || tx <= 0) return;
+  const db = await getDb();
+  if (!(await isCategory(db, category))) return;
+  const [row] = await db.select({ vendorKey: transactions.vendorKey }).from(transactions).where(eq(transactions.id, tx));
+  if (!row?.vendorKey) return;
+  const [rule] = await db.select({ vendor: vendorRules.vendor }).from(vendorRules).where(eq(vendorRules.match, row.vendorKey.toLowerCase()));
+  await saveVendorChoice(db, tx, { vendor: rule?.vendor ?? "", category, everyFromVendor: form.get("every") === "1" });
+  done();
+  revalidatePath("/activity");
 }
