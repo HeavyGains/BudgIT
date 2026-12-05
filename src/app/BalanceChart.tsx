@@ -5,14 +5,17 @@ import type { BalancePoint } from "@/lib/balance-history";
 import { formatCents } from "@/lib/money";
 
 const W = 960;
-const H = 220;
+const H_FULL = 220;
+/** A shorter chart for panels that sit under the main one. */
+const H_COMPACT = 150;
 const PAD = { l: 56, r: 8, t: 22, b: 30 };
 
 const short = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
 const day = (date: string, opts: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 
 /** One account's balance over time: history solid, the projection dashed. Hover or tap a day for its rows. */
-export function BalanceChart({ points, label, projection }: { points: BalancePoint[]; label: string; projection: string }) {
+export function BalanceChart({ points, label, projection, compact = false }: { points: BalancePoint[]; label: string; projection: string; compact?: boolean }) {
+  const H = compact ? H_COMPACT : H_FULL;
   const todayIdx = Math.max(0, points.findLastIndex((p) => !p.future));
   const [sel, setSel] = useState(todayIdx);
   // The day's box floats over the chart while you point at it, so the page never changes length.

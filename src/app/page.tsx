@@ -126,63 +126,45 @@ export default async function HomePage() {
 
           {card && (
             <section className="card bal-section card-panel" aria-labelledby="card-title">
-              <h2 id="card-title">{card.name}</h2>
-              <div className="card-top">
-                <div>
-                  <p className="muted card-top-label">Owed as of {shortDate(card.asOf, today)}</p>
-                  <p className="payoff-owed">
-                    <span className="amount amount--out">{formatCents(card.cents)}</span>
-                  </p>
-                </div>
-                <div>
-                  <p className="muted card-top-label">Safe to pay today</p>
-                  <p className="safe-amount">
-                    <span className="amount">{formatCents(payable)}</span>
-                  </p>
-                  {spare > 0 && (
-                    <p className="muted">
-                      Clears it with <span className="amount">{formatCents(spare)}</span> to spare above your buffer.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <form action={setCardPlan} className="form form--inline card-plan">
-                <input type="hidden" name="account" value={card.id} />
-                <label>
-                  I plan to pay
-                  <input name="amount" inputMode="decimal" defaultValue={plan ? (plan.cents / 100).toFixed(2) : ""} placeholder={(suggested / 100).toFixed(2)} />
-                </label>
-                <label>
-                  On
-                  <input name="on" type="date" min={today} defaultValue={plan && !plan.stale ? plan.on : today} />
-                </label>
-                <div className="budget-buttons">
-                  <button className="button button--primary">{plan ? "Update" : "Forecast it"}</button>
+              <div className="card-row">
+                <h2 id="card-title">{card.name}</h2>
+                <p className="card-stat">
+                  <span className="muted">Owes</span> <span className="amount amount--out">{formatCents(card.cents)}</span>
+                </p>
+                <p className="card-stat" title={spare > 0 ? `Clears the card with ${formatCents(spare)} to spare above your buffer` : undefined}>
+                  <span className="muted">Safe to pay</span> <span className="amount">{formatCents(payable)}</span>
+                </p>
+                <form action={setCardPlan} className="card-plan">
+                  <input type="hidden" name="account" value={card.id} />
+                  <label>
+                    <span className="muted">Plan</span>
+                    <input name="amount" inputMode="decimal" aria-label="Planned payment" defaultValue={plan ? (plan.cents / 100).toFixed(2) : ""} placeholder={(suggested / 100).toFixed(2)} />
+                  </label>
+                  <input name="on" type="date" aria-label="Payment date" min={today} defaultValue={plan && !plan.stale ? plan.on : today} />
+                  <button className="button button--primary">{plan ? "Update" : "Forecast"}</button>
                   {plan && (
                     <button className="button button--quiet" name="clear" value="1">
                       Clear
                     </button>
                   )}
-                </div>
-              </form>
+                </form>
+              </div>
               {plan && plan.stale && (
-                <p className="warn">
-                  Your planned {formatCents(plan.cents)} on {shortDate(plan.on, today)} has passed. Import your latest CSV so the card balance catches up, then set the next one.
+                <p className="warn card-note">
+                  Your planned {formatCents(plan.cents)} on {shortDate(plan.on, today)} has passed. Import your latest CSV, then set the next one.
                 </p>
               )}
               {plan && !plan.stale && (
-                <p className={card.roomAfterPlanCents !== null && card.roomAfterPlanCents < 0 ? "warn" : "muted"}>
-                  After {formatCents(plan.cents)} on {shortDate(plan.on, today)}, the card owes {formatCents(Math.max(0, card.cents - plan.cents))}
-                  {plan.cents > card.cents ? ` (that's ${formatCents(plan.cents - card.cents)} more than it owes)` : ""}.{" "}
+                <p className={`card-note ${card.roomAfterPlanCents !== null && card.roomAfterPlanCents < 0 ? "warn" : "muted"}`}>
+                  After {shortDate(plan.on, today)} the card owes {formatCents(Math.max(0, card.cents - plan.cents))}
                   {card.roomAfterPlanCents !== null &&
                     (card.roomAfterPlanCents >= 0
-                      ? `Checking stays ${formatCents(card.roomAfterPlanCents)} above your buffer through ${shortDate(card.afterPlanUntil!, today)}.`
-                      : `Checking could dip ${formatCents(-card.roomAfterPlanCents)} below your buffer around ${shortDate(card.lowAfterPlanOn!, today)}.`)}
+                      ? `; checking stays ${formatCents(card.roomAfterPlanCents)} above your buffer through ${shortDate(card.afterPlanUntil!, today)}.`
+                      : `; checking could dip ${formatCents(-card.roomAfterPlanCents)} below your buffer around ${shortDate(card.lowAfterPlanOn!, today)}.`)}
                 </p>
               )}
 
-              <BalanceChart points={card.points} label="owed" projection={plan && !plan.stale ? "With your planned payment and any bills on the card." : "Only bills on the card: set a planned payment to see it drop."} />
+              <BalanceChart points={card.points} label="owed" compact projection={plan && !plan.stale ? "With your planned payment and any bills on the card." : "Only bills on the card: set a planned payment to see it drop."} />
             <details className="safe-math">
               <summary>How BudgIT got this</summary>
               <dl>
@@ -217,16 +199,18 @@ export default async function HomePage() {
 
           {home.savings && (
             <section className="card bal-section" aria-labelledby="savings-title">
-              <h2 id="savings-title">{home.savings.name}</h2>
-              <p className="payoff-owed">
-                <span className="amount">{formatCents(home.savings.cents)}</span>{" "}
-                <span className="muted">
+              <div className="card-row">
+                <h2 id="savings-title">{home.savings.name}</h2>
+                <p className="card-stat">
+                  <span className="amount">{formatCents(home.savings.cents)}</span>
+                </p>
+                <p className="muted card-note">
                   {home.savings.monthlyCents === null
-                    ? "not enough history yet to show a pace"
-                    : `${home.savings.monthlyCents >= 0 ? "growing" : "shrinking"} about ${formatCents(Math.abs(home.savings.monthlyCents))} a month lately`}
-                </span>
-              </p>
-              <BalanceChart points={home.savings.points} label="balance" projection="Where it heads in six months at your recent pace." />
+                    ? "Not enough history yet to show a pace."
+                    : `${home.savings.monthlyCents >= 0 ? "Growing" : "Shrinking"} about ${formatCents(Math.abs(home.savings.monthlyCents))} a month lately.`}
+                </p>
+              </div>
+              <BalanceChart points={home.savings.points} label="balance" compact projection="Where it heads in six months at your recent pace." />
             </section>
           )}
         </div>
