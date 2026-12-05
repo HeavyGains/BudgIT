@@ -5,6 +5,7 @@ import { Screen } from "@/components/Screen";
 import { getDb } from "@/db";
 import { accounts } from "@/db/schema";
 import { ImportForm } from "./ImportForm";
+import { StatementForm } from "./StatementForm";
 
 export const metadata: Metadata = { title: "Import" };
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function ImportPage() {
   const db = await getDb();
   const targets = await db
-    .select({ id: accounts.id, name: accounts.name })
+    .select({ id: accounts.id, name: accounts.name, kind: accounts.kind })
     .from(accounts)
     .where(and(eq(accounts.archived, false), inArray(accounts.kind, ["checking", "savings", "credit_card"])))
     .orderBy(asc(accounts.id));
@@ -30,7 +31,10 @@ export default async function ImportPage() {
           </p>
         </section>
       ) : (
-        <ImportForm accounts={targets} />
+        <>
+          <ImportForm accounts={targets} />
+          {targets.some((a) => a.kind === "credit_card") && <StatementForm cards={targets.filter((a) => a.kind === "credit_card")} />}
+        </>
       )}
     </Screen>
   );
