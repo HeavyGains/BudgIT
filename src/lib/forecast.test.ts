@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forecast, payoff, safeToPay, type Drip, type Repeat } from "./forecast";
+import { forecast, lowFrom, payoff, safeToPay, type Drip, type Repeat } from "./forecast";
 
 /** Everyday spending of `perDay` cents, spread evenly. */
 const spend = (perDay: number): Drip[] => [{ label: "Groceries", monthlyCents: perDay * 30.44, pattern: "daily" }];
@@ -93,5 +93,14 @@ describe("payoff", () => {
   it("has no date when spending keeps up with payments", () => {
     expect(payoff(120000, 10000, 10000, "2026-12-05").date).toBeNull();
     expect(payoff(0, 0, 0, "2026-12-05").date).toBe("2026-12-05");
+  });
+});
+
+describe("lowFrom", () => {
+  it("only looks at days from the payment on", () => {
+    const f = forecast(100000, "2026-12-01", [{ label: "Rent", cadence: "monthly", anchorDay: 3, next: "2026-12-03", cents: -80000, lowCents: -80000, highCents: -80000, kind: "bill" }], [], 20, [
+      { date: "2026-12-10", label: "Card payment (planned)", cents: -10000, lowCents: -10000, highCents: -10000, kind: "bill" },
+    ]);
+    expect(lowFrom(f, "2026-12-10").low).toMatchObject({ date: "2026-12-10", lowCents: 10000 });
   });
 });

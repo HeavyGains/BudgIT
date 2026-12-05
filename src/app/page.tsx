@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { getDb } from "@/db";
-import { localToday, relDays, shortDate } from "@/lib/bills";
-import { daysBetween } from "@/lib/recurrence";
+import { localToday, shortDate } from "@/lib/bills";
 import { loadHome } from "@/lib/forecast-db";
 import { formatCents } from "@/lib/money";
 import { refreshBills } from "@/lib/bills-db";
 import { refreshVendors } from "@/lib/vendors-db";
 import { BIG_BILL } from "@/lib/forecast";
+import { setCardPlan } from "./actions";
 import { BalanceChart } from "./BalanceChart";
 import { CashflowChart, type ChartItem, type ChartPoint } from "./CashflowChart";
 import { addMonths } from "@/lib/recurrence";
@@ -76,7 +76,9 @@ export default async function HomePage() {
   const owed = card ? Math.max(0, card.cents) : null;
   const payable = owed === null ? safe.cents : Math.min(safe.cents, owed);
   const spare = safe.cents - payable;
-  const progress = card && card.highCents > 0 ? Math.min(1, Math.max(0, 1 - card.cents / card.highCents)) : 0;
+  const plan = card?.plan ?? null;
+  // Card payments go in round chunks: suggest the safe amount rounded down to $100, unless it clears the card.
+  const suggested = owed !== null && payable >= owed ? payable : payable >= 10000 ? Math.floor(payable / 10000) * 10000 : payable;
 
   return (
     <div className="screen">
@@ -93,16 +95,103 @@ export default async function HomePage() {
         </section>
 
         <div className="home-side">
-          <section className="card safe-card" aria-labelledby="safe-title">
-            <h2 id="safe-title">{spare > 0 ? "Safe to pay off the card today" : "Safe to pay today"}</h2>
-            <p className="safe-amount">
-              <span className="amount">{formatCents(payable)}</span>
-            </p>
-            {spare > 0 && (
-              <p className="muted">
-                That clears the whole balance and still leaves <span className="amount">{formatCents(spare)}</span> above your buffer.
+          {!card && (
+            <section className="card safe-card" aria-labelledby="safe-title">
+              <h2 id="safe-title">Safe to pay today</h2>
+              <p className="safe-amount">
+                <span className="amount">{formatCents(payable)}</span>
               </p>
-            )}
+              <details className="safe-math">
+                <summary>How BudgIT got this</summary>
+                <dl>
+                  <dt>Checking on {shortDate(home.checking.asOf, today)}</dt>
+                  <dd>{formatCents(home.checking.cents)}</dd>
+                  <dt>
+                    Lowest before {shortDate(safe.until, today)} <span className="muted">({shortDate(safe.low.date, today)})</span>
+                  </dt>
+                  <dd>{formatCents(safe.low.lowCents)}</dd>
+                  <dt>Minus your buffer</dt>
+                  <dd>{formatCents(-safe.bufferCents)}</dd>
+                  <dt>Room to pay</dt>
+                  <dd>{formatCents(safe.cents)}</dd>
+                  {owed !== null && (
+                    <>
+                      <dt>Card owes</dt>
+                      <dd>{formatCents(owed)}</dd>
+                    </>
+                  )}
+                  <dt>Safe to pay</dt>
+                  <dd>
+                    <strong>{formatCents(payable)}</strong>
+                  </dd>
+                </dl>
+                <p className="muted">
+                  Counts every bill and paycheck until your second paycheck from today, with bills running high and pay running low, plus your category{" "}
+                  <Link href="/budget">budgets</Link>. Your planned card payment is left out: this is the most it should be.
+                </p>
+              </details>
+            </section>
+          )}
+
+          {card && (
+            <section className="card bal-section card-panel" aria-labelledby="card-title">
+              <h2 id="card-title">{card.name}</h2>
+              <div className="card-top">
+                <div>
+                  <p className="muted card-top-label">Owed as of {shortDate(card.asOf, today)}</p>
+                  <p className="payoff-owed">
+                    <span className="amount amount--out">{formatCents(card.cents)}</span>
+                  </p>
+                </div>
+                <div>
+                  <p className="muted card-top-label">Safe to pay today</p>
+                  <p className="safe-amount">
+                    <span className="amount">{formatCents(payable)}</span>
+                  </p>
+                  {spare > 0 && (
+                    <p className="muted">
+                      Clears it with <span className="amount">{formatCents(spare)}</span> to spare above your buffer.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <form action={setCardPlan} className="form form--inline card-plan">
+                <input type="hidden" name="account" value={card.id} />
+                <label>
+                  I plan to pay
+                  <input name="amount" inputMode="decimal" defaultValue={plan ? (plan.cents / 100).toFixed(2) : ""} placeholder={(suggested / 100).toFixed(2)} />
+                </label>
+                <label>
+                  On
+                  <input name="on" type="date" min={today} defaultValue={plan && !plan.stale ? plan.on : today} />
+                </label>
+                <div className="budget-buttons">
+                  <button className="button button--primary">{plan ? "Update" : "Forecast it"}</button>
+                  {plan && (
+                    <button className="button button--quiet" name="clear" value="1">
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </form>
+              {plan && plan.stale && (
+                <p className="warn">
+                  Your planned {formatCents(plan.cents)} on {shortDate(plan.on, today)} has passed. Import your latest CSV so the card balance catches up, then set the next one.
+                </p>
+              )}
+              {plan && !plan.stale && (
+                <p className={card.roomAfterPlanCents !== null && card.roomAfterPlanCents < 0 ? "warn" : "muted"}>
+                  After {formatCents(plan.cents)} on {shortDate(plan.on, today)}, the card owes {formatCents(Math.max(0, card.cents - plan.cents))}
+                  {plan.cents > card.cents ? ` (that's ${formatCents(plan.cents - card.cents)} more than it owes)` : ""}.{" "}
+                  {card.roomAfterPlanCents !== null &&
+                    (card.roomAfterPlanCents >= 0
+                      ? `Checking stays ${formatCents(card.roomAfterPlanCents)} above your buffer through ${shortDate(card.afterPlanUntil!, today)}.`
+                      : `Checking could dip ${formatCents(-card.roomAfterPlanCents)} below your buffer around ${shortDate(card.lowAfterPlanOn!, today)}.`)}
+                </p>
+              )}
+
+              <BalanceChart points={card.points} label="owed" projection={plan && !plan.stale ? "With your planned payment and any bills on the card." : "Only bills on the card: set a planned payment to see it drop."} />
             <details className="safe-math">
               <summary>How BudgIT got this</summary>
               <dl>
@@ -129,31 +218,9 @@ export default async function HomePage() {
               </dl>
               <p className="muted">
                 Counts every bill and paycheck until your second paycheck from today, with bills running high and pay running low, plus your category{" "}
-                <Link href="/budget">budgets</Link>. The card payment itself is left out: that is what this number is for.
+                <Link href="/budget">budgets</Link>. Your planned card payment is left out: this is the most it should be.
               </p>
             </details>
-          </section>
-
-          {card && (
-            <section className="card bal-section" aria-labelledby="card-title">
-              <h2 id="card-title">{card.name}</h2>
-              <p className="payoff-owed">
-                <span className="amount amount--out">{formatCents(card.cents)}</span> <span className="muted">owed as of {shortDate(card.asOf, today)}</span>
-              </p>
-              <div className="payoff-bar" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Paid down from the highest balance">
-                <span style={{ width: `${progress * 100}%` }} />
-              </div>
-              <p className="muted">
-                {card.payoff.date
-                  ? `Paid off around ${shortDate(card.payoff.date, today)} (${relDays(daysBetween(today, card.payoff.date))}) at your pace`
-                  : "Not paid off at your current pace"}
-                : about {formatCents(card.payoff.paidMonthlyCents)} a month in payments, {formatCents(card.payoff.spentMonthlyCents)} a month of new card charges.
-              </p>
-              <BalanceChart
-                points={card.points}
-                label="owed"
-                projection={card.payoff.date ? `At your pace, paid off around ${shortDate(card.payoff.date, today)}.` : "At your pace the balance keeps growing."}
-              />
             </section>
           )}
 

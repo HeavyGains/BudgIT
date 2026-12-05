@@ -11,6 +11,9 @@ export const accounts = sqliteTable("accounts", {
   bufferCents: integer("buffer_cents"),
   /** Credit card: day of the month the payment is due. */
   dueDay: integer("due_day"),
+  /** Credit card: the payment you plan to make next, and when. Home forecasts it. */
+  planCents: integer("plan_cents"),
+  planOn: text("plan_on"),
   archived: integer("archived", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
 });

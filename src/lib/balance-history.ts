@@ -29,6 +29,8 @@ export type BalanceSeriesOptions = {
    * amounts, for accounts whose files carry no trustworthy running balance.
    */
   anchor?: { date: string; cents: number } | null;
+  /** One-off changes ahead, like a planned card payment (same sign as the balance). */
+  steps?: { date: string; cents: number; label: string }[];
 };
 
 export function balanceSeries(rows: BalanceRow[], today: string, opts: BalanceSeriesOptions = {}): BalancePoint[] {
@@ -64,15 +66,20 @@ export function balanceSeries(rows: BalanceRow[], today: string, opts: BalanceSe
     out.push({ date, cents, future: false, items });
   }
   const perDay = (opts.monthlyChangeCents ?? 0) / 30.44;
-  if (perDay) {
+  const steps = (opts.steps ?? []).filter((s) => s.date > today);
+  if (perDay || steps.length) {
     const start = cents;
+    let stepped = 0;
     for (let n = 1; n <= (opts.horizon ?? 365); n++) {
-      let next = Math.round(start + perDay * n);
+      const date = addDays(today, n);
+      const items = steps.filter((s) => s.date === date).map((s) => ({ label: s.label, cents: s.cents }));
+      stepped += items.reduce((t, s) => t + s.cents, 0);
+      let next = Math.round(start + stepped + perDay * n);
       const floor = opts.floor;
       // Only a floor the line is heading toward stops it.
-      const done = floor !== null && floor !== undefined && (perDay < 0 ? start > floor && next <= floor : start < floor && next >= floor);
+      const done = Boolean(perDay) && floor !== null && floor !== undefined && (perDay < 0 ? start > floor && next <= floor : start < floor && next >= floor);
       if (done) next = floor!;
-      out.push({ date: addDays(today, n), cents: next, future: true, items: [] });
+      out.push({ date, cents: next, future: true, items });
       if (done) break;
     }
   }

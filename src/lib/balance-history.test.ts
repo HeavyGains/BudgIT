@@ -53,3 +53,14 @@ describe("balanceSeries anchor", () => {
     expect(s.map((p) => p.cents)).toEqual([10000, 10000, 6000, 6000]);
   });
 });
+
+describe("balanceSeries steps", () => {
+  it("applies one-off changes on their day and holds level otherwise", () => {
+    const s = balanceSeries(rows, "2026-11-04", { horizon: 3, steps: [{ date: "2026-11-06", cents: -4000, label: "Planned payment" }] });
+    expect(s.filter((p) => p.future).map((p) => [p.cents, p.items.length])).toEqual([
+      [6000, 0],
+      [2000, 1],
+      [2000, 0],
+    ]);
+  });
+});

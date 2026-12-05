@@ -6,8 +6,8 @@ import { balanceSeries, monthlyPace, type BalancePoint, type BalanceRow } from "
 import { billView, isTracked } from "./bills";
 import { budgetLabel, listBudgets } from "./budgets-db";
 import { dataEnd, listBills } from "./bills-db";
-import { forecast, payoff, safeToPay, type Drip, type Forecast, type Payoff, type Repeat, type SafeToPay } from "./forecast";
-import { addDays, cadenceInfo, findSeries, looksStopped, monthlyCents, type Charge } from "./recurrence";
+import { forecast, lowFrom, safeToPay, type Drip, type Forecast, type ForecastEvent, type Repeat, type SafeToPay } from "./forecast";
+import { addDays, cadenceInfo, findSeries, looksStopped, type Charge } from "./recurrence";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
@@ -28,7 +28,20 @@ export type Home = {
   past: PastDay[];
   /** Bills charged to the card in the forecast window: they don't move checking. */
   cardBills: CardBill[];
-  card: { name: string; cents: number; asOf: string; highCents: number; payoff: Payoff; dueDay: number | null; points: BalancePoint[] } | null;
+  card: {
+    id: number;
+    name: string;
+    cents: number;
+    asOf: string;
+    highCents: number;
+    dueDay: number | null;
+    points: BalancePoint[];
+    /** The payment you plan to make; stale once its date has passed. */
+    plan: { cents: number; on: string; stale: boolean } | null;
+    roomAfterPlanCents: number | null;
+    lowAfterPlanOn: string | null;
+    afterPlanUntil: string | null;
+  } | null;
   /** Savings balance over time, with where it heads at the recent pace. */
   savings: { name: string; cents: number; monthlyCents: number | null; points: BalancePoint[] } | null;
 };
@@ -135,34 +148,46 @@ export async function loadHome(db: Db, today: string): Promise<Home | null> {
   // Category budgets: the part paid from checking comes out of checking; the card part slows the payoff.
   const budgets = (await listBudgets(db)).filter((b) => b.pattern !== "off" && b.useCents > 0);
   const drips: Drip[] = budgets.map((b) => ({ label: budgetLabel(b.category), monthlyCents: Math.round(b.useCents * b.checkingShare), pattern: b.pattern as Drip["pattern"], day: b.day }));
-  const budgetOnCard = budgets.reduce((t, b) => t + b.useCents * (1 - b.checkingShare), 0);
+  // The card is for occasional big purchases, so no steady card spending is
+  // forecast: only bills charged to it and the payment you plan to make.
+  const cardAcct = open.find((a) => a.kind === "credit_card");
+  const hasPlan = cardAcct?.planCents && cardAcct.planOn;
+  const plan = hasPlan ? { cents: cardAcct.planCents!, on: cardAcct.planOn!, stale: cardAcct.planOn! < today } : null;
+  const planEvent: ForecastEvent[] =
+    plan && !plan.stale ? [{ date: plan.on, label: "Card payment (planned)", cents: -plan.cents, lowCents: -plan.cents, highCents: -plan.cents, kind: "bill" }] : [];
 
-  const f = forecast(bal.balanceCents, today, repeats, drips);
-  const safe = safeToPay(f, checkingAcct.bufferCents ?? 0);
+  const buffer = checkingAcct.bufferCents ?? 0;
+  // Safe to pay leaves the planned payment out: it's what the plan should fit under.
+  const safe = safeToPay(forecast(bal.balanceCents, today, repeats, drips), buffer);
+  const f = forecast(bal.balanceCents, today, repeats, drips, 90, planEvent);
   const cardBills = forecast(0, today, cardRepeats, []).events.map((e) => ({ label: e.label, date: e.date, cents: e.cents }));
 
-  const cardAcct = open.find((a) => a.kind === "credit_card");
   const past = await history(db, checkingAcct.id, cardAcct?.id ?? null, today);
   let card: Home["card"] = null;
   if (cardAcct) {
     const { now, highCents } = await latestBalance(db, cardAcct.id);
     if (now) {
-      // Pace: card payments out of checking over the last 90 days; spending: bills on the card plus the card's share of budgets.
-      const [paid] = await db
-        .select({ c: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)` })
-        .from(transactions)
-        .where(and(eq(transactions.accountId, checkingAcct.id), eq(transactions.flowNote, "Card payment"), gte(transactions.postedOn, addDays(end, -90))));
-      const billMonthly = onCard.reduce((t, b) => t + monthlyCents(b.userCents ?? b.typicalCents, billView(b, today).cadence), 0);
-      const paidMonthly = Math.round((Number(paid.c) * 30.44) / 90);
-      const pace = payoff(now.balanceCents, paidMonthly, Math.round(billMonthly + budgetOnCard), today);
       const points = balanceSeries(await accountRows(db, cardAcct.id, true), today, {
         // Card files carry no running balance BudgIT can trust, so work it out from the latest saved one.
         anchor: { date: now.asOf, cents: now.balanceCents },
-        monthlyChangeCents: pace.spentMonthlyCents - pace.paidMonthlyCents,
-        horizon: 365,
-        floor: 0,
+        steps: [...cardBills.map((b) => ({ date: b.date, cents: -b.cents, label: b.label })), ...planEvent.map((e) => ({ date: e.date, cents: e.cents, label: e.label }))],
+        horizon: 90,
       });
-      card = { name: cardAcct.name, cents: now.balanceCents, asOf: now.asOf, highCents, dueDay: cardAcct.dueDay, payoff: pace, points };
+      const afterPlan = plan && !plan.stale ? lowFrom(f, plan.on) : null;
+      card = {
+        id: cardAcct.id,
+        name: cardAcct.name,
+        cents: now.balanceCents,
+        asOf: now.asOf,
+        highCents,
+        dueDay: cardAcct.dueDay,
+        points,
+        plan,
+        // Checking's worst-case low before the second paycheck, minus the buffer, with the plan in. Negative = below the buffer.
+        roomAfterPlanCents: afterPlan ? afterPlan.low.lowCents - buffer : null,
+        lowAfterPlanOn: afterPlan?.low.date ?? null,
+        afterPlanUntil: afterPlan?.until ?? null,
+      };
     }
   }
   const savingsAcct = open.find((a) => a.kind === "savings");

@@ -83,7 +83,7 @@ function datesOf(r: Repeat, today: string, end: string): string[] {
  * add up like independent ones do (square root of the sum of squares), so
  * one high bill counts in full but thirteen low paychecks in a row don't.
  */
-export function forecast(startCents: number, today: string, repeats: Repeat[], drips: Drip[], horizon = 90): Forecast {
+export function forecast(startCents: number, today: string, repeats: Repeat[], drips: Drip[], horizon = 90, once: ForecastEvent[] = []): Forecast {
   const end = addDays(today, horizon);
   const daily = drips.filter((d) => d.pattern === "daily" && d.monthlyCents > 0).map((d) => ({ label: d.label, perDay: d.monthlyCents / MONTH_DAYS }));
   const budgetEvents = drips
@@ -94,7 +94,7 @@ export function forecast(startCents: number, today: string, repeats: Repeat[], d
     });
   const events: ForecastEvent[] = repeats
     .flatMap((r) => datesOf(r, today, end).map((date): ForecastEvent => ({ date, label: r.label, cents: r.cents, lowCents: r.lowCents, highCents: r.highCents, kind: r.kind })))
-    .concat(budgetEvents)
+    .concat(budgetEvents, once.filter((e) => e.date >= today && e.date <= end))
     .sort((a, b) => (a.date === b.date ? a.cents - b.cents : a.date < b.date ? -1 : 1));
   const days: ForecastDay[] = [];
   const perDay = daily.reduce((t, d) => t + d.perDay, 0);
@@ -138,6 +138,18 @@ export function safeToPay(f: Forecast, bufferCents: number): SafeToPay {
   const window = f.days.filter((d) => d.date < until);
   const low = (window.length ? window : f.days).reduce((a, b) => (b.lowCents < a.lowCents ? b : a));
   return { cents: Math.max(0, low.lowCents - bufferCents), low, bufferCents, until };
+}
+
+/**
+ * The worst-case low from a day on (like a planned payment's) until the
+ * second paycheck after it: a payment only lowers the days after it.
+ */
+export function lowFrom(f: Forecast, from: string): { low: ForecastDay; until: string } {
+  const pays = f.events.filter((e) => e.kind === "pay" && e.date > from);
+  const until = pays[1]?.date ?? pays[0]?.date ?? addDays(from, 30);
+  const window = f.days.filter((d) => d.date >= from && d.date < until);
+  const low = (window.length ? window : f.days).reduce((a, b) => (b.lowCents < a.lowCents ? b : a));
+  return { low, until };
 }
 
 export type Payoff = {
