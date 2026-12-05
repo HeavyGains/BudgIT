@@ -13,10 +13,6 @@ import { addMonths } from "@/lib/recurrence";
 
 export const dynamic = "force-dynamic";
 
-function Amount({ cents }: { cents: number }) {
-  return <span className={`amount ${cents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(cents)}</span>;
-}
-
 export default async function HomePage() {
   const db = await getDb();
   await refreshVendors(db);
@@ -39,11 +35,6 @@ export default async function HomePage() {
   }
 
   const { forecast: f, safe, card } = home;
-  const soonEnd = shortDate(f.days[14].date, today);
-  const upcoming = [
-    ...f.events.filter((e) => e.date <= f.days[14].date).map((e) => ({ ...e, onCard: false })),
-    ...home.cardBills.filter((b) => b.date <= f.days[14].date).map((b) => ({ ...b, onCard: true })),
-  ].sort((a, b) => (a.date < b.date ? -1 : 1));
   // Each day's markers and details: what posted before today, what is expected from today on.
   const extra = new Map<string, ChartItem[]>();
   const add = (date: string, item: ChartItem) => extra.set(date, [...(extra.get(date) ?? []), item]);
@@ -238,30 +229,6 @@ export default async function HomePage() {
               <BalanceChart points={home.savings.points} label="balance" projection="Where it heads in six months at your recent pace." />
             </section>
           )}
-
-          <section className="card" aria-labelledby="soon-title">
-            <h2 id="soon-title">Through {soonEnd}</h2>
-            {upcoming.length ? (
-              <ul className="soon-list">
-                {upcoming.map((e, i) => (
-                  <li key={i}>
-                    <span className="muted">{shortDate(e.date, today)}</span>
-                    <span>
-                      {e.label}
-                      {e.onCard && <span className="muted"> · card</span>}
-                      {"kind" in e && e.kind === "budget" && <span className="muted"> · budget</span>}
-                    </span>
-                    <Amount cents={e.cents} />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted">No bills or paychecks expected in the next two weeks.</p>
-            )}
-            <p className="muted">
-              <Link href="/bills">All bills</Link>
-            </p>
-          </section>
         </div>
       </div>
     </div>
