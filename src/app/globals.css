@@ -715,3 +715,12 @@ a.add-item { color: inherit; text-decoration: none; }
   .budget-row .budget-split { grid-column: 1; grid-row: 2; }
   .budget-row .amount { grid-column: 2; grid-row: 1 / span 2; }
 }
+/* Budget: major groups stand out; categories read as plain rows under them. */
+.budget-group > .budget-group-head { font-size: 1.125rem; font-weight: 700; color: var(--text); letter-spacing: 0.01em; }
+.budget-group > .budget-group-head::before { content: "▸"; color: var(--primary); margin-right: -4px; }
+.budget-group[open] > .budget-group-head::before { content: "▾"; }
+.budget-group-head { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.budget-group-head .amount { font-size: 1.0625rem; }
+.budget-item > details > .budget-row { font-size: 0.9375rem; font-weight: 400; color: var(--text); padding-left: 18px; }
+.budget-item .budget-name { font-weight: 500; }
+.budget-item .budget-row .amount { color: var(--text); font-weight: 500; }
