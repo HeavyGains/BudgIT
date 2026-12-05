@@ -10,6 +10,7 @@ import { listCategories, listGroups } from "@/lib/categories-db";
 import { formatCents } from "@/lib/money";
 import { refreshVendors } from "@/lib/vendors-db";
 import { flipExclude, moveCharge, setBudget } from "./actions";
+import { MoveCloser } from "./MoveCloser";
 
 export const metadata: Metadata = { title: "Budget" };
 export const dynamic = "force-dynamic";
@@ -74,6 +75,7 @@ export default async function BudgetPage() {
         </section>
       )}
 
+      <MoveCloser />
       <div className="budget-groups">
         {groups.map((g) => (
           <details key={g.key} className="card budget-group">
