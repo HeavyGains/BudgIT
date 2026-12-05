@@ -145,7 +145,7 @@ export const questions = sqliteTable(
   "questions",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    /** "vendor" for now; recurrence and pass-through questions come later. */
+    /** "vendor", or "bill" for a charge that doesn't fit its bill (subject "billId:txId"). */
     kind: text("kind").notNull(),
     /** What it is about, like the vendorKey. One question per kind and subject. */
     subject: text("subject").notNull(),
@@ -321,6 +321,14 @@ export const bills = sqliteTable(
     userCents: integer("user_cents"),
     /** Your next due date, used until a charge on or after it shows up. */
     userNextDate: text("user_next_date"),
+    /** What you told BudgIT about this bill, in your words. */
+    note: text("note"),
+    /** JSON rules the AI read from the note (see bill-rules.ts); null without a note. */
+    rules: text("rules"),
+    /** The latest charge already checked against the pattern, so each is asked about once. */
+    checkedTxId: integer("checked_tx_id"),
+    /** JSON array of charges you said were "just this once": left out of the usual amount. */
+    skipTxIds: text("skip_tx_ids").notNull().default("[]"),
     updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
   },
   (t) => [index("bills_match").on(t.match)],

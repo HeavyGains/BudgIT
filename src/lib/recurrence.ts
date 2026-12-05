@@ -172,11 +172,21 @@ function bestChain(start: Charge, pool: Charge[], loner: boolean): { cadence: Ca
   return best;
 }
 
+/**
+ * What a bill's charges say about its amount: fixed when the last three
+ * match (within 3%), the amount to plan for, and the recent range.
+ */
+export function amountsOf(charges: Charge[]): { fixed: boolean; typicalCents: number; lowCents: number; highCents: number } {
+  if (!charges.length) return { fixed: true, typicalCents: 0, lowCents: 0, highCents: 0 };
+  const amounts = charges.slice(-6).map((c) => c.cents);
+  const last3 = charges.slice(-3).map((c) => c.cents);
+  const last = last3[last3.length - 1];
+  const fixed = last3.every((a) => Math.abs(a - last) <= Math.max(100, last * 0.03));
+  return { fixed, typicalCents: fixed ? last : median(amounts), lowCents: Math.min(...amounts), highCents: Math.max(...amounts) };
+}
+
 function describe(cadence: CadenceInfo, chain: Charge[], missed: number, noise: number): Series {
-  const recent = chain.slice(-6);
-  const amounts = recent.map((c) => c.cents);
-  const last3 = chain.slice(-3).map((c) => c.cents);
-  const fixed = last3.every((a) => Math.abs(a - last3[last3.length - 1]) <= Math.max(100, last3[last3.length - 1] * 0.03));
+  const { fixed, typicalCents, lowCents, highCents } = amountsOf(chain);
   const last = chain[chain.length - 1];
   const anchorDay = median(chain.slice(-3).map((c) => Number(c.date.slice(8, 10))));
   const n = chain.length;
@@ -188,9 +198,9 @@ function describe(cadence: CadenceInfo, chain: Charge[], missed: number, noise: 
     cadence: cadence.id,
     charges: chain,
     fixed,
-    typicalCents: fixed ? last.cents : median(amounts),
-    lowCents: Math.min(...amounts),
-    highCents: Math.max(...amounts),
+    typicalCents,
+    lowCents,
+    highCents,
     anchorDay,
     lastDate: last.date,
     nextDate: stepDate(last.date, cadence.id, anchorDay),

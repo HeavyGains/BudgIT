@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
-import { editBill, setBillStatus } from "@/lib/bills-db";
+import { AiError } from "@/lib/ai";
+import { answerBillQuestion, editBill, saveBillNote, setBillStatus } from "@/lib/bills-db";
 import { parseCents } from "@/lib/money";
 
 function id(form: FormData): number | null {
@@ -51,4 +52,32 @@ export async function saveBill(_prev: EditState, form: FormData): Promise<EditSt
   await editBill(await getDb(), bill, cents === null ? null : Math.abs(cents), next);
   revalidatePath("/bills");
   return { error: null, saved: Date.now() };
+}
+
+export type NoteState = { error: string | null; summary?: string | null; saved?: number };
+
+/** Your note on a bill. The AI reads it into rules for checking new charges. */
+export async function saveNote(_prev: NoteState, form: FormData): Promise<NoteState> {
+  const bill = id(form);
+  if (!bill) return { error: "That bill is gone. Reload and try again." };
+  const db = await getDb();
+  try {
+    const summary = await saveBillNote(db, bill, String(form.get("note") ?? ""));
+    revalidatePath("/bills");
+    return { error: null, summary, saved: Date.now() };
+  } catch (error) {
+    revalidatePath("/bills");
+    if (error instanceof AiError) return { error: `Note saved, but BudgIT couldn't read it yet: ${error.message}` };
+    throw error;
+  }
+}
+
+/** An answer to "this charge doesn't fit": new price, just this once, or skip. */
+export async function answerBill(form: FormData) {
+  const qid = id(form);
+  const pick = String(form.get("pick"));
+  if (!qid || !["new", "once", "skip"].includes(pick)) return;
+  await answerBillQuestion(await getDb(), qid, pick as "new" | "once" | "skip");
+  revalidatePath("/bills");
+  revalidatePath("/questions");
 }

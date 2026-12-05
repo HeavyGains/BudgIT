@@ -1,8 +1,10 @@
 import "server-only";
 import { and, eq, inArray, max, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
-import { bills, transactions, type BillRow } from "@/db/schema";
-import { addDays, findSeries, isCadence, looksStopped, type Charge, type Series } from "./recurrence";
+import { bills, questions, transactions, type BillRow } from "@/db/schema";
+import { askJson } from "./ai";
+import { checkCharge, parseRules, readRules, RULES_MODEL, RULES_SCHEMA, RULES_SYSTEM, rulesPrompt } from "./bill-rules";
+import { addDays, amountsOf, findSeries, isCadence, looksStopped, type Charge, type Series } from "./recurrence";
 import { splitsFor } from "./splits-db";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
@@ -59,13 +61,16 @@ async function detect(db: Db, asOf: string): Promise<Found[]> {
   return found;
 }
 
-function ids(row: BillRow): number[] {
+function idList(text: string): number[] {
   try {
-    return JSON.parse(row.txIds) as number[];
+    const list = JSON.parse(text);
+    return Array.isArray(list) ? list.filter((n): n is number => typeof n === "number") : [];
   } catch {
     return [];
   }
 }
+
+const ids = (row: BillRow) => idList(row.txIds);
 
 /** The saved bill a found series is, if any: one sharing charges, else the same cadence at a similar amount. */
 function pickRow(f: Found, rows: BillRow[]): BillRow | undefined {
@@ -97,6 +102,7 @@ export async function refreshBills(db: Db): Promise<void> {
   const kept = new Set<number>();
   const inserts: (typeof bills.$inferInsert)[] = [];
   const updates: { id: number; set: Partial<typeof bills.$inferInsert> }[] = [];
+  const asks: (typeof questions.$inferInsert)[] = [];
 
   // Longer series claim their saved row first.
   for (const f of [...found].sort((a, b) => b.charges.length - a.charges.length)) {
@@ -117,6 +123,7 @@ export async function refreshBills(db: Db): Promise<void> {
       confidence: f.confidence,
       txIds: JSON.stringify(f.charges.map((c) => c.id)),
       active: f.active,
+      checkedTxId: Math.max(...f.charges.map((c) => c.id)),
     };
     const row = pickRow(f, (byMatch.get(f.match) ?? []).filter((r) => !kept.has(r.id)));
     if (!row) {
@@ -124,6 +131,23 @@ export async function refreshBills(db: Db): Promise<void> {
       continue;
     }
     kept.add(row.id);
+    // Charges you called "just this once" don't set the usual amount.
+    const skips = new Set(idList(row.skipTxIds));
+    const usual = f.charges.filter((c) => !skips.has(c.id));
+    if (skips.size && usual.length) Object.assign(fields, amountsOf(usual));
+    // Each new charge on a bill you confirmed or wrote a note on is checked
+    // against its pattern once; one that doesn't fit becomes a question.
+    if (row.checkedTxId !== null && f.active && (row.status === "confirmed" || row.note)) {
+      const rules = parseRules(row.rules);
+      // A charge just flagged is not the baseline for the next one.
+      const flagged = new Set<number>();
+      for (const charge of usual.filter((c) => c.id > row.checkedTxId!)) {
+        const prev = usual.filter((c) => !flagged.has(c.id) && (c.date < charge.date || (c.date === charge.date && c.id < charge.id)));
+        const misfit = checkCharge(charge, prev, { fixed: amountsOf(prev).fixed, userCents: row.userCents }, rules);
+        if (misfit) flagged.add(charge.id);
+        if (misfit) asks.push({ kind: "bill", subject: `${row.id}:${charge.id}`, suggestedName: f.vendor, note: misfit.reason });
+      }
+    }
     // Your next date stands until a charge lands near or after it.
     const userNextDate = row.userNextDate && f.lastDate < addDays(row.userNextDate, -5) ? row.userNextDate : null;
     const set: Partial<typeof bills.$inferInsert> = {};
@@ -136,8 +160,9 @@ export async function refreshBills(db: Db): Promise<void> {
   const gone = saved.filter((r) => !kept.has(r.id));
   const drop = gone.filter((r) => r.status === "suggested").map((r) => r.id);
   const stale = gone.filter((r) => r.status !== "suggested" && r.active).map((r) => r.id);
-  if (!inserts.length && !updates.length && !drop.length && !stale.length) return;
+  if (!inserts.length && !updates.length && !drop.length && !stale.length && !asks.length) return;
   await db.transaction(async (t) => {
+    if (asks.length) await t.insert(questions).values(asks).onConflictDoNothing();
     if (inserts.length) await t.insert(bills).values(inserts);
     for (const u of updates) await t.update(bills).set(u.set).where(eq(bills.id, u.id));
     if (drop.length) await t.delete(bills).where(inArray(bills.id, drop));
@@ -172,4 +197,76 @@ export async function setBillStatus(db: Db, ids: number[], status: BillRow["stat
 /** Your amount and next date for a bill; null clears each back to BudgIT's. Confirms it too. */
 export async function editBill(db: Db, id: number, userCents: number | null, userNextDate: string | null) {
   await db.update(bills).set({ userCents, userNextDate, status: "confirmed" }).where(eq(bills.id, id));
+}
+
+/**
+ * Saves your note on a bill and has the AI read it into rules, which
+ * BudgIT checks each new charge against. A blank note clears both.
+ * Throws AiError when the AI can't be reached; the note is saved anyway.
+ */
+export async function saveBillNote(db: Db, id: number, text: string): Promise<string | null> {
+  const note = text.trim().slice(0, 1000) || null;
+  const [row] = await db.select().from(bills).where(eq(bills.id, id));
+  if (!row) return null;
+  if (!note) {
+    await db.update(bills).set({ note: null, rules: null }).where(eq(bills.id, id));
+    return null;
+  }
+  await db.update(bills).set({ note, rules: null }).where(eq(bills.id, id));
+  const txs = await db
+    .select({ id: transactions.id, date: transactions.postedOn, cents: transactions.amountCents })
+    .from(transactions)
+    .where(inArray(transactions.id, ids(row)));
+  const charges = txs.map((t) => ({ ...t, cents: -t.cents })).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const answer = await askJson(db, "bill-note", {
+    model: RULES_MODEL,
+    system: RULES_SYSTEM,
+    prompt: rulesPrompt({ vendor: row.vendor, cadence: isCadence(row.cadence) ? row.cadence : "monthly", note }, charges),
+    schema: RULES_SCHEMA,
+  });
+  const rules = readRules(answer);
+  if (!rules) return null;
+  await db.update(bills).set({ rules: JSON.stringify(rules) }).where(eq(bills.id, id));
+  return rules.summary;
+}
+
+export type BillQuestion = { id: number; billId: number; txId: number; vendor: string; reason: string };
+
+/** Open questions about charges that don't fit their bill, oldest first. */
+export async function billQuestions(db: Db): Promise<BillQuestion[]> {
+  const open = await db
+    .select()
+    .from(questions)
+    .where(and(eq(questions.kind, "bill"), eq(questions.status, "open")))
+    .orderBy(questions.id);
+  return open.flatMap((q) => {
+    const [billId, txId] = q.subject.split(":").map(Number);
+    return Number.isInteger(billId) && Number.isInteger(txId) ? [{ id: q.id, billId, txId, vendor: q.suggestedName ?? "", reason: q.note ?? "" }] : [];
+  });
+}
+
+/**
+ * "New price": the charge is the bill's amount from now on (it already
+ * is for a fixed bill; your own amount moves to it too). "Just this once":
+ * the charge is left out of the usual amount. "Skip": nothing changes.
+ */
+export async function answerBillQuestion(db: Db, questionId: number, pick: "new" | "once" | "skip") {
+  const [q] = await db.select().from(questions).where(and(eq(questions.id, questionId), eq(questions.kind, "bill")));
+  if (!q || q.status !== "open") return;
+  const [billId, txId] = q.subject.split(":").map(Number);
+  const [row] = await db.select().from(bills).where(eq(bills.id, billId));
+  if (row && pick === "new" && row.userCents !== null) {
+    const [tx] = await db.select({ cents: transactions.amountCents }).from(transactions).where(eq(transactions.id, txId));
+    if (tx) await db.update(bills).set({ userCents: Math.abs(tx.cents) }).where(eq(bills.id, billId));
+  }
+  if (row && pick === "once") {
+    const skips = [...new Set([...idList(row.skipTxIds), txId])];
+    await db.update(bills).set({ skipTxIds: JSON.stringify(skips) }).where(eq(bills.id, billId));
+  }
+  const answer = { new: "New price", once: "Just this once", skip: null }[pick];
+  await db
+    .update(questions)
+    .set({ status: pick === "skip" ? "skipped" : "answered", answer, answeredAt: sql`CURRENT_TIMESTAMP` })
+    .where(eq(questions.id, questionId));
+  if (pick === "once") await refreshBills(db);
 }

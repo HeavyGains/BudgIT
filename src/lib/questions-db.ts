@@ -83,7 +83,7 @@ export type OpenQuestion = Question & { choiceList: string[]; count: number; tot
 
 /** Open questions, surest first, with what the bank shows for each vendor. */
 export async function openQuestions(db: Db): Promise<OpenQuestion[]> {
-  const open = await db.select().from(questions).where(eq(questions.status, "open")).orderBy(desc(questions.confidence), questions.id);
+  const open = await db.select().from(questions).where(and(eq(questions.status, "open"), eq(questions.kind, "vendor"))).orderBy(desc(questions.confidence), questions.id);
   if (!open.length) return [];
   const stats = await db
     .select({
@@ -110,7 +110,7 @@ export async function openQuestions(db: Db): Promise<OpenQuestion[]> {
 export async function answerQuestion(db: Db, id: number, answer: { category: string; name: string | null }) {
   if (!(await isCategory(db, answer.category))) return;
   const [q] = await db.select().from(questions).where(eq(questions.id, id));
-  if (!q || q.status !== "open") return;
+  if (!q || q.status !== "open" || q.kind !== "vendor") return;
   await setVendorRule(db, q.subject, { vendor: answer.name, category: answer.category }, true);
   await db
     .update(questions)
@@ -128,12 +128,18 @@ export async function skipQuestion(db: Db, id: number) {
 
 /** "Accept all": every open question the AI was sure about takes its suggestion and name. */
 export async function acceptConfident(db: Db): Promise<number> {
-  const sure = (await db.select().from(questions).where(eq(questions.status, "open"))).filter(
+  const sure = (await db.select().from(questions).where(and(eq(questions.status, "open"), eq(questions.kind, "vendor")))).filter(
     (q) => q.suggestion && (q.confidence ?? 0) >= CONFIDENT,
   );
   for (const q of sure) await answerQuestion(db, q.id, { category: q.suggestion!, name: q.suggestedName });
   if (sure.length) await refreshVendors(db);
   return sure.length;
+}
+
+/** Open questions about charges that don't fit their bill. */
+export async function openBillQuestionCount(db: Db): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`count(*)` }).from(questions).where(and(eq(questions.status, "open"), eq(questions.kind, "bill")));
+  return Number(row?.n ?? 0);
 }
 
 /** Questions answered or skipped so far. */

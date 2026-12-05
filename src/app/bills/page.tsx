@@ -3,12 +3,15 @@ import Link from "next/link";
 import { Screen } from "@/components/Screen";
 import { getDb } from "@/db";
 import type { BillRow } from "@/db/schema";
-import { listBills, recentCharges, refreshBills } from "@/lib/bills-db";
+import { billQuestions, listBills, recentCharges, refreshBills } from "@/lib/bills-db";
+import { parseRules } from "@/lib/bill-rules";
 import { billView, GROUPS, localToday, relDays, shortDate, type BillView } from "@/lib/bills";
 import { formatCents } from "@/lib/money";
 import { refreshVendors } from "@/lib/vendors-db";
 import { confirmMany, setStatus } from "./actions";
 import { BillEdit } from "./BillEdit";
+import { BillNote } from "./BillNote";
+import { BillQuestions } from "./BillQuestions";
 
 export const metadata: Metadata = { title: "Bills" };
 export const dynamic = "force-dynamic";
@@ -30,7 +33,7 @@ export default async function BillsPage() {
   const maybe = items.filter((i) => i.row.active && i.row.status === "suggested" && i.row.confidence === "low");
   const stopped = items.filter((i) => !i.row.active && i.row.status !== "ignored");
   const ignored = items.filter((i) => i.row.status === "ignored");
-  const charges = await recentCharges(db, rows);
+  const [charges, asks] = await Promise.all([recentCharges(db, rows), billQuestions(db)]);
 
   if (!items.length) {
     return (
@@ -84,6 +87,8 @@ export default async function BillsPage() {
           )}
         </div>
       </section>
+
+      <BillQuestions items={asks} />
 
       {sure.length > 1 && (
         <form action={confirmMany} className="card setting">
@@ -186,6 +191,7 @@ function BillCard({ item: { row, view }, today, charges }: { item: Item; today: 
           <p className="muted">
             {row.category ?? "Uncategorized"} · <span className={view.late ? "warn" : undefined}>{due}</span>
           </p>
+          {row.note && <p className="bill-note-line">Note: {row.note}</p>}
         </div>
         <div className="bill-amount">
           <span className="amount">{formatCents(view.amountCents)}</span>
@@ -223,6 +229,7 @@ function BillCard({ item: { row, view }, today, charges }: { item: Item; today: 
             </li>
           ))}
         </ul>
+        <BillNote id={row.id} note={row.note ?? ""} summary={parseRules(row.rules)?.summary || null} />
         <BillEdit
           id={row.id}
           amount={row.userCents === null ? "" : dollars(row.userCents)}

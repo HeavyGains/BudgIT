@@ -10,6 +10,8 @@ import { openQuestions, settledCount, unknownVendors, type OpenQuestion } from "
 import type { CategoryLists } from "@/lib/categories";
 import { categoryLists } from "@/lib/categories-db";
 import { refreshVendors } from "@/lib/vendors-db";
+import { billQuestions } from "@/lib/bills-db";
+import { BillQuestions } from "../bills/BillQuestions";
 import { acceptAll, answer, askVendors } from "./actions";
 
 export const metadata: Metadata = { title: "Questions" };
@@ -22,7 +24,8 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
   const note = typeof params.note === "string" ? params.note.slice(0, 200) : null;
   const db = await getDb();
   await refreshVendors(db);
-  const [open, unknown, settled, spend, cap, cats] = await Promise.all([
+  const [bills, open, unknown, settled, spend, cap, cats] = await Promise.all([
+    billQuestions(db),
     openQuestions(db),
     unknownVendors(db),
     settledCount(db),
@@ -51,6 +54,8 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
           </p>
         </section>
       )}
+
+      <BillQuestions items={bills} />
 
       {unknown.length > 0 && (
         <section className="card setting">
@@ -87,7 +92,8 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
           ))}
         </ul>
       ) : (
-        unknown.length === 0 && (
+        unknown.length === 0 &&
+        bills.length === 0 && (
           <section className="card empty">
             <h2>All caught up</h2>
             <p>No questions right now. New ones show up after an import brings in vendors BudgIT doesn&apos;t know.</p>
