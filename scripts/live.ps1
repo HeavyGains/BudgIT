@@ -76,7 +76,7 @@ function Show-Status {
 switch ($Action) {
   "install" {
     $user = "$env:USERDOMAIN\$env:USERNAME"
-    $action = New-ScheduledTaskAction -Execute "powershell.exe" `
+    $taskAction = New-ScheduledTaskAction -Execute "powershell.exe" `
       -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$server`"" `
       -WorkingDirectory $root
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
@@ -84,7 +84,7 @@ switch ($Action) {
       -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
       -MultipleInstances IgnoreNew -StartWhenAvailable
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-    Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings `
+    Register-ScheduledTask -TaskName $task -Action $taskAction -Trigger $trigger -Settings $settings `
       -Principal $principal -Description "Keeps BudgIT running on port $port" -Force | Out-Null
     Write-Host "Installed: BudgIT will start each time you sign in to Windows."
     Start-Live
