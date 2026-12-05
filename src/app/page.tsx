@@ -6,7 +6,9 @@ import { loadHome } from "@/lib/forecast-db";
 import { formatCents } from "@/lib/money";
 import { refreshBills } from "@/lib/bills-db";
 import { refreshVendors } from "@/lib/vendors-db";
-import { CashflowChart } from "./CashflowChart";
+import { BIG_BILL } from "@/lib/forecast";
+import { CashflowChart, type ChartItem, type ChartPoint } from "./CashflowChart";
+import { addMonths } from "@/lib/recurrence";
 
 export const dynamic = "force-dynamic";
 
@@ -39,8 +41,36 @@ export default async function HomePage() {
   const soonEnd = shortDate(f.days[14].date, today);
   const upcoming = [
     ...f.events.filter((e) => e.date <= f.days[14].date).map((e) => ({ ...e, onCard: false })),
-    ...home.cardBills.map((b) => ({ ...b, onCard: true })),
+    ...home.cardBills.filter((b) => b.date <= f.days[14].date).map((b) => ({ ...b, onCard: true })),
   ].sort((a, b) => (a.date < b.date ? -1 : 1));
+  // Each day's markers and details: what posted before today, what is expected from today on.
+  const extra = new Map<string, ChartItem[]>();
+  const add = (date: string, item: ChartItem) => extra.set(date, [...(extra.get(date) ?? []), item]);
+  for (const e of f.events) add(e.date, { label: e.label, cents: e.cents, kind: e.kind });
+  for (const b of home.cardBills) add(b.date, { label: b.label, cents: b.cents, kind: "card-bill" });
+  if (card?.dueDay) {
+    for (let d = addMonths(today, 0, card.dueDay), n = 0; n < 5; d = addMonths(d, 1, card.dueDay), n++) {
+      if (d >= today) add(d, { label: `${card.name} payment due`, cents: null, kind: "card-due" });
+    }
+  }
+  const points: ChartPoint[] = [
+    ...home.past.map((d) => ({
+      date: d.date,
+      cents: d.cents,
+      lowCents: d.cents,
+      highCents: d.cents,
+      future: false,
+      items: d.items.map((it): ChartItem => ({ label: it.label, cents: it.cents, kind: it.onCard ? "posted-card" : "posted" })),
+    })),
+    ...f.days.map((d) => ({ ...d, future: true, items: extra.get(d.date) ?? [] })),
+  ];
+  // Today shows what already posted today and what is still expected.
+  const todayAt = home.past.findIndex((d) => d.date === today);
+  if (todayAt >= 0) {
+    const [posted] = points.splice(todayAt, 1);
+    points[todayAt].items = [...posted.items, ...points[todayAt].items];
+  }
+  const bigBills = f.events.filter((e) => e.kind === "bill" && -e.cents >= BIG_BILL).length;
   const progress = card && card.highCents > 0 ? Math.min(1, Math.max(0, 1 - card.cents / card.highCents)) : 0;
 
   return (
@@ -50,8 +80,11 @@ export default async function HomePage() {
 
       <div className="home-grid">
         <section className="card home-chart" aria-labelledby="cashflow-title">
-          <h2 id="cashflow-title">{home.checking.name}, next 90 days</h2>
-          <CashflowChart days={f.days} bufferCents={safe.bufferCents} low={f.low} />
+          <h2 id="cashflow-title">{home.checking.name}: last 30 days and next 90</h2>
+          <CashflowChart points={points} bufferCents={safe.bufferCents} dailyBudgets={f.daily} />
+          <p className="muted">
+            Lowest ahead: {formatCents(f.low.lowCents)} on {shortDate(f.low.date, today)}, if bills run high and pay runs low. {bigBills} bills of $100 or more in the next 90 days. Everyday spending comes from your <Link href="/budget">budgets</Link>, about {formatCents(home.budgetMonthlyCents)} a month from checking.
+          </p>
         </section>
 
         <div className="home-side">
@@ -77,8 +110,8 @@ export default async function HomePage() {
                 </dd>
               </dl>
               <p className="muted">
-                Counts every bill and paycheck until your second paycheck from today, with bills running high and pay running low, plus about{" "}
-                {formatCents(home.dailySpendCents * 7)} a week of everyday spending. The card payment itself is left out: that is what this number is for.
+                Counts every bill and paycheck until your second paycheck from today, with bills running high and pay running low, plus your category{" "}
+                <Link href="/budget">budgets</Link>. The card payment itself is left out: that is what this number is for.
               </p>
             </details>
           </section>
@@ -96,8 +129,7 @@ export default async function HomePage() {
                 {card.payoff.date
                   ? `Paid off around ${shortDate(card.payoff.date, today)} (${relDays(daysBetween(today, card.payoff.date))}) at your pace`
                   : "Not paid off at your current pace"}
-                : about {formatCents(card.payoff.paidMonthlyCents)} a month in payments, {formatCents(card.payoff.spentMonthlyCents)} a month of new card charges
-                {card.cardDataDays < 28 ? " (bills only: import more card history to count everyday card spending)" : ""}.
+                : about {formatCents(card.payoff.paidMonthlyCents)} a month in payments, {formatCents(card.payoff.spentMonthlyCents)} a month of new card charges.
               </p>
             </section>
           )}
@@ -112,6 +144,7 @@ export default async function HomePage() {
                     <span>
                       {e.label}
                       {e.onCard && <span className="muted"> · card</span>}
+                      {"kind" in e && e.kind === "budget" && <span className="muted"> · budget</span>}
                     </span>
                     <Amount cents={e.cents} />
                   </li>

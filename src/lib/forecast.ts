@@ -19,7 +19,13 @@ export type Repeat = {
   kind: "bill" | "pay";
 };
 
-export type ForecastEvent = { date: string; label: string; cents: number; lowCents: number; highCents: number; kind: "bill" | "pay" };
+/**
+ * A category budget drawn down over time: spread over every day, taken
+ * in one go each week (day 0 = Sunday) or each month (day of the month).
+ */
+export type Drip = { label: string; monthlyCents: number; pattern: "daily" | "weekly" | "monthly"; day?: number | null };
+
+export type ForecastEvent = { date: string; label: string; cents: number; lowCents: number; highCents: number; kind: "bill" | "pay" | "budget" };
 
 export type ForecastDay = { date: string; cents: number; lowCents: number; highCents: number };
 
@@ -28,7 +34,29 @@ export type Forecast = {
   events: ForecastEvent[];
   /** The lowest day of the worst case over the whole forecast. */
   low: ForecastDay;
+  /** What the daily budgets take out each day (negative cents), by category. */
+  daily: { label: string; cents: number }[];
 };
+
+const MONTH_DAYS = 30.44;
+
+/** A bill or charge this big or bigger (cents) gets a marker on the chart. */
+export const BIG_BILL = 10000;
+
+/** The dates a weekly or monthly budget is taken on, after today. */
+function dripDates(d: Drip, today: string, end: string): string[] {
+  const out: string[] = [];
+  for (let date = addDays(today, 1); date <= end; date = addDays(date, 1)) {
+    const hit = d.pattern === "weekly" ? new Date(`${date}T12:00:00Z`).getUTCDay() === (d.day ?? 0) : Number(date.slice(8)) === Math.min(d.day ?? 1, lastDay(date));
+    if (hit) out.push(date);
+  }
+  return out;
+}
+
+function lastDay(date: string): number {
+  const [y, m] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
 
 /** Bills this many days late still count (on today); later ones are assumed missed. */
 const LATE_DAYS = 10;
@@ -49,36 +77,44 @@ function datesOf(r: Repeat, today: string, end: string): string[] {
 }
 
 /**
- * Walks the balance forward `horizon` days. Everyday spending (what is
- * not a bill) is taken out evenly each day. The low and high lines take
+ * Walks the balance forward `horizon` days. Category budgets (spending
+ * that is not a bill) come out each day, week or month as each is set. The low and high lines take
  * bills and paychecks toward the bad and good end of their ranges. Misses
  * add up like independent ones do (square root of the sum of squares), so
  * one high bill counts in full but thirteen low paychecks in a row don't.
  */
-export function forecast(startCents: number, today: string, repeats: Repeat[], dailySpendCents: number, horizon = 90): Forecast {
+export function forecast(startCents: number, today: string, repeats: Repeat[], drips: Drip[], horizon = 90): Forecast {
   const end = addDays(today, horizon);
+  const daily = drips.filter((d) => d.pattern === "daily" && d.monthlyCents > 0).map((d) => ({ label: d.label, perDay: d.monthlyCents / MONTH_DAYS }));
+  const budgetEvents = drips
+    .filter((d) => d.pattern !== "daily" && d.monthlyCents > 0)
+    .flatMap((d) => {
+      const cents = -Math.round(d.pattern === "weekly" ? (d.monthlyCents * 7) / MONTH_DAYS : d.monthlyCents);
+      return dripDates(d, today, end).map((date) => ({ date, label: d.label, cents, lowCents: cents, highCents: cents, kind: "budget" as const }));
+    });
   const events: ForecastEvent[] = repeats
-    .flatMap((r) => datesOf(r, today, end).map((date) => ({ date, label: r.label, cents: r.cents, lowCents: r.lowCents, highCents: r.highCents, kind: r.kind })))
+    .flatMap((r) => datesOf(r, today, end).map((date): ForecastEvent => ({ date, label: r.label, cents: r.cents, lowCents: r.lowCents, highCents: r.highCents, kind: r.kind })))
+    .concat(budgetEvents)
     .sort((a, b) => (a.date === b.date ? a.cents - b.cents : a.date < b.date ? -1 : 1));
   const days: ForecastDay[] = [];
-  let mid = startCents;
+  const perDay = daily.reduce((t, d) => t + d.perDay, 0);
+  let booked = 0;
   let down = 0;
   let up = 0;
   let i = 0;
   for (let n = 0; n <= horizon; n++) {
     const date = addDays(today, n);
-    if (n > 0) {
-      mid -= dailySpendCents;
-    }
     for (; i < events.length && events[i].date === date; i++) {
-      mid += events[i].cents;
+      booked += events[i].cents;
       down += (events[i].cents - events[i].lowCents) ** 2;
       up += (events[i].highCents - events[i].cents) ** 2;
     }
+    // Spread spending is rounded on the running total, so no cents drift away.
+    const mid = startCents + booked - Math.round(n * perDay);
     days.push({ date, cents: mid, lowCents: mid - Math.round(Math.sqrt(down)), highCents: mid + Math.round(Math.sqrt(up)) });
   }
   const low = days.reduce((a, b) => (b.lowCents < a.lowCents ? b : a), days[0]);
-  return { days, events, low };
+  return { days, events, low, daily: daily.map((d) => ({ label: d.label, cents: -Math.round(d.perDay) })) };
 }
 
 export type SafeToPay = {
@@ -102,23 +138,6 @@ export function safeToPay(f: Forecast, bufferCents: number): SafeToPay {
   const window = f.days.filter((d) => d.date < until);
   const low = (window.length ? window : f.days).reduce((a, b) => (b.lowCents < a.lowCents ? b : a));
   return { cents: Math.max(0, low.lowCents - bufferCents), low, bufferCents, until };
-}
-
-/**
- * Typical everyday spending per day: the median of recent full weeks,
- * so one big purchase doesn't swing it. `outflows` are positive cents.
- */
-export function dailySpend(outflows: { date: string; cents: number }[], dataEnd: string, weeks = 12): number {
-  const totals = Array.from({ length: weeks }, () => 0);
-  for (const o of outflows) {
-    const back = daysBetween(o.date, dataEnd);
-    if (back < 0 || back >= weeks * 7) continue;
-    totals[Math.floor(back / 7)] += o.cents;
-  }
-  const s = totals.sort((a, b) => a - b);
-  const m = s.length >> 1;
-  const week = s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-  return Math.round(week / 7);
 }
 
 export type Payoff = {

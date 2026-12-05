@@ -80,3 +80,8 @@ export function localToday(now = new Date()): string {
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
+
+/** Bills the Bills screen lists as tracked, which the forecast counts on. */
+export function isTracked(b: { active: boolean; status: string; confidence: string }): boolean {
+  return b.active && b.status !== "ignored" && (b.status === "confirmed" || b.confidence !== "low");
+}

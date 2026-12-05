@@ -1,52 +1,168 @@
-import type { ForecastDay } from "@/lib/forecast";
+"use client";
+
+import { useState, type KeyboardEvent, type PointerEvent } from "react";
+import { BIG_BILL } from "@/lib/forecast";
 import { formatCents } from "@/lib/money";
 
-const W = 600;
-const H = 220;
-const PAD = { l: 8, r: 8, t: 12, b: 22 };
+export type ChartItem = {
+  label: string;
+  /** Signed cents; null for a marker with no amount, like the card's due date. */
+  cents: number | null;
+  kind: "pay" | "bill" | "budget" | "card-bill" | "card-due" | "posted" | "posted-card";
+};
+
+export type ChartPoint = {
+  date: string;
+  cents: number;
+  lowCents: number;
+  highCents: number;
+  /** Today and later are forecast; earlier days are what happened. */
+  future: boolean;
+  items: ChartItem[];
+};
+
+const W = 640;
+const H = 240;
+const PAD = { l: 8, r: 8, t: 14, b: 22 };
 
 const short = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
+const day = (date: string, opts: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 
-/** Projected checking balance: the likely line, the range band, the buffer, and the low point. */
-export function CashflowChart({ days, bufferCents, low }: { days: ForecastDay[]; bufferCents: number; low: ForecastDay }) {
-  const top = Math.max(...days.map((d) => d.highCents), bufferCents);
-  const bottom = Math.min(...days.map((d) => d.lowCents), bufferCents, 0);
+const KIND_LABEL: Record<ChartItem["kind"], string> = {
+  pay: "Income",
+  bill: "Bill",
+  budget: "Budget",
+  "card-bill": "Bill on card",
+  "card-due": "Card due",
+  posted: "Posted",
+  "posted-card": "Posted on card",
+};
+
+/**
+ * Checking's balance: the last month as it happened, then the forecast
+ * with its likely range. Paychecks, big bills, card due dates and budget
+ * days are marked. Hover, tap or use the arrow keys to see a day.
+ */
+export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: ChartPoint[]; bufferCents: number; dailyBudgets: { label: string; cents: number }[] }) {
+  const todayIndex = Math.max(0, points.findIndex((p) => p.future));
+  const [sel, setSel] = useState(todayIndex);
+  const top = Math.max(...points.map((p) => p.highCents), bufferCents);
+  const bottom = Math.min(...points.map((p) => p.lowCents), bufferCents, 0);
   const span = top - bottom || 1;
-  const x = (i: number) => PAD.l + (i / (days.length - 1)) * (W - PAD.l - PAD.r);
+  const x = (i: number) => PAD.l + (i / (points.length - 1)) * (W - PAD.l - PAD.r);
   const y = (c: number) => PAD.t + ((top - c) / span) * (H - PAD.t - PAD.b);
-  const line = days.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(d.cents).toFixed(1)}`).join(" ");
-  const band =
-    days.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(d.highCents).toFixed(1)}`).join(" ") +
-    [...days].reverse().map((d, i) => `L${x(days.length - 1 - i).toFixed(1)} ${y(d.lowCents).toFixed(1)}`).join(" ") +
-    "Z";
-  const li = days.indexOf(low);
-  const months = days.flatMap((d, i) => (d.date.endsWith("-01") ? [{ i, label: new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }) }] : []));
-  const lowLabel = `Lowest: ${formatCents(low.lowCents)} on ${new Date(`${low.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
+  const path = (list: number[], from: number) => list.map((c, i) => `${i ? "L" : "M"}${x(from + i).toFixed(1)} ${y(c).toFixed(1)}`).join(" ");
+  const past = points.slice(0, todayIndex + 1).map((p) => p.cents);
+  const ahead = points.slice(todayIndex);
+  const band = path(ahead.map((p) => p.highCents), todayIndex) + ahead.map((p, i) => `L${x(points.length - 1 - i).toFixed(1)} ${y(ahead[ahead.length - 1 - i].lowCents).toFixed(1)}`).join(" ") + "Z";
+  const months = points.flatMap((p, i) => (p.date.endsWith("-01") ? [{ i, label: day(p.date, { month: "short" }) }] : []));
+  const p = points[sel];
+  const moved = p.items.reduce((t, it) => t + (it.kind === "posted" ? (it.cents ?? 0) : 0), 0);
+
+  function pick(e: PointerEvent<SVGSVGElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const at = ((e.clientX - box.left) / box.width) * W;
+    setSel(Math.min(points.length - 1, Math.max(0, Math.round(((at - PAD.l) / (W - PAD.l - PAD.r)) * (points.length - 1)))));
+  }
+  function key(e: KeyboardEvent<SVGSVGElement>) {
+    const step = { ArrowLeft: -1, ArrowRight: 1, Home: -points.length, End: points.length }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    setSel((s) => Math.min(points.length - 1, Math.max(0, s + step)));
+  }
 
   return (
     <figure className="cashflow">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Projected checking balance for ${days.length - 1} days. ${lowLabel}.`}>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        role="slider"
+        tabIndex={0}
+        aria-label="Checking balance by day"
+        aria-valuemin={0}
+        aria-valuemax={points.length - 1}
+        aria-valuenow={sel}
+        aria-valuetext={`${day(p.date, { weekday: "short", month: "short", day: "numeric" })}: ${formatCents(p.cents)}`}
+        onPointerMove={pick}
+        onPointerDown={pick}
+        onKeyDown={key}
+      >
         {bottom < 0 && <line className="cf-zero" x1={PAD.l} x2={W - PAD.r} y1={y(0)} y2={y(0)} />}
         <path className="cf-band" d={band} />
         <line className="cf-buffer" x1={PAD.l} x2={W - PAD.r} y1={y(bufferCents)} y2={y(bufferCents)} />
-        <path className="cf-line" d={line} />
+        <line className="cf-today" x1={x(todayIndex)} x2={x(todayIndex)} y1={PAD.t} y2={H - PAD.b} />
+        {points.map((pt, i) =>
+          pt.items.some((it) => it.kind === "card-due") ? <line key={`due${i}`} className="cf-due" x1={x(i)} x2={x(i)} y1={PAD.t} y2={H - PAD.b} /> : null,
+        )}
+        <path className="cf-past" d={path(past, 0)} />
+        <path className="cf-line" d={path(ahead.map((a) => a.cents), todayIndex)} />
+        {points.map((pt, i) => {
+          const kinds = new Set(pt.items.filter((it) => it.kind !== "posted" || Math.abs(it.cents ?? 0) >= BIG_BILL).map((it) => (it.kind === "bill" && Math.abs(it.cents ?? 0) < BIG_BILL ? "small" : it.kind)));
+          const cls = kinds.has("pay") ? "cf-dot cf-dot--pay" : kinds.has("bill") ? "cf-dot cf-dot--bill" : kinds.has("posted") ? "cf-dot cf-dot--posted" : kinds.has("budget") ? "cf-dot cf-dot--budget" : null;
+          return cls ? <circle key={i} className={cls} cx={x(i)} cy={y(pt.cents)} r={kinds.has("budget") && kinds.size === 1 ? 2.5 : 4} /> : null;
+        })}
         {months.map((m) => (
-          <g key={m.i}>
-            <line className="cf-tick" x1={x(m.i)} x2={x(m.i)} y1={H - PAD.b} y2={H - PAD.b + 4} />
-            <text className="cf-label" x={x(m.i)} y={H - 6} textAnchor="middle">
-              {m.label}
-            </text>
-          </g>
+          <text key={m.i} className="cf-label" x={x(m.i)} y={H - 6} textAnchor="middle">
+            {m.label}
+          </text>
         ))}
-        <circle className="cf-low" cx={x(li)} cy={y(low.lowCents)} r={5} />
         <text className="cf-label" x={PAD.l + 2} y={PAD.t + 10}>
           {short(top)}
         </text>
         <text className="cf-label" x={PAD.l + 2} y={y(bufferCents) - 4}>
           Buffer {short(bufferCents)}
         </text>
+        <line className="cf-sel" x1={x(sel)} x2={x(sel)} y1={PAD.t} y2={H - PAD.b} />
+        <circle className="cf-sel-dot" cx={x(sel)} cy={y(p.cents)} r={5} />
       </svg>
-      <figcaption className="muted">{lowLabel}, if bills run high and pay runs low. The band is the likely range.</figcaption>
+      <ul className="cf-key muted" aria-hidden="true">
+        <li><i className="cf-dot--pay" /> Paycheck</li>
+        <li><i className="cf-dot--bill" /> Bill $100+</li>
+        <li><i className="cf-dot--budget" /> Budget day</li>
+        <li><i className="cf-key-due" /> Card due</li>
+      </ul>
+
+      <figcaption className="cf-day" aria-live="polite">
+        <div className="cf-day-head">
+          <strong>{day(p.date, { weekday: "short", month: "short", day: "numeric" })}</strong>
+          <span className="muted">{p.future ? (sel === todayIndex ? "Today" : "Forecast") : "What happened"}</span>
+          <span className="amount">{formatCents(p.cents)}</span>
+        </div>
+        {p.future && p.highCents !== p.lowCents && (
+          <p className="muted">
+            Likely {formatCents(p.lowCents)} to {formatCents(p.highCents)}
+          </p>
+        )}
+        {p.items.length ? (
+          <ul className="cf-items">
+            {p.items.map((it, i) => (
+              <li key={i}>
+                <span>{it.label}</span>
+                <span className="muted">{KIND_LABEL[it.kind]}</span>
+                {it.cents === null ? <span /> : <span className={`amount ${it.cents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(it.cents)}</span>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">{p.future ? "No bills or paychecks." : "Nothing posted."}</p>
+        )}
+        {p.future && sel > todayIndex && dailyBudgets.length > 0 && (
+          <details className="cf-daily">
+            <summary>
+              Everyday budgets: <span className="amount amount--out">{formatCents(dailyBudgets.reduce((t, d) => t + d.cents, 0))}</span> a day
+            </summary>
+            <ul className="cf-items">
+              {dailyBudgets.map((d) => (
+                <li key={d.label}>
+                  <span>{d.label}</span>
+                  <span />
+                  <span className="amount amount--out">{formatCents(d.cents)}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {!p.future && p.items.length > 1 && <p className="muted">Checking moved {formatCents(moved)} this day.</p>}
+      </figcaption>
     </figure>
   );
 }

@@ -2,23 +2,32 @@ import "server-only";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { accounts, balances, transactions } from "@/db/schema";
-import { billView } from "./bills";
+import { billView, isTracked } from "./bills";
+import { budgetLabel, listBudgets } from "./budgets-db";
 import { dataEnd, listBills } from "./bills-db";
-import { dailySpend, forecast, payoff, safeToPay, type Forecast, type Payoff, type Repeat, type SafeToPay } from "./forecast";
+import { forecast, payoff, safeToPay, type Drip, type Forecast, type Payoff, type Repeat, type SafeToPay } from "./forecast";
 import { addDays, cadenceInfo, findSeries, looksStopped, monthlyCents, type Charge } from "./recurrence";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
 export type CardBill = { label: string; date: string; cents: number };
 
+/** A day already gone: checking's balance at the end of it and what posted (on checking and the card). */
+export type PastDay = { date: string; cents: number; items: { label: string; cents: number; onCard: boolean }[] };
+
+/** Days of history shown before today on the chart. */
+const PAST_DAYS = 30;
+
 export type Home = {
   checking: { name: string; cents: number; asOf: string };
   forecast: Forecast;
   safe: SafeToPay;
-  dailySpendCents: number;
+  /** Category budgets taken from checking, a month. */
+  budgetMonthlyCents: number;
+  past: PastDay[];
   /** Bills charged to the card in the forecast window: they don't move checking. */
   cardBills: CardBill[];
-  card: { name: string; cents: number; asOf: string; highCents: number; payoff: Payoff; cardDataDays: number } | null;
+  card: { name: string; cents: number; asOf: string; highCents: number; payoff: Payoff; dueDay: number | null } | null;
 };
 
 const notTransfer = sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`;
@@ -49,6 +58,32 @@ async function paychecks(db: Db, accountId: number, asOf: string): Promise<Repea
   return out;
 }
 
+/** The last PAST_DAYS days of checking and today so far, for the chart. */
+async function history(db: Db, checkingId: number, cardId: number | null, today: string): Promise<PastDay[]> {
+  const from = addDays(today, -PAST_DAYS);
+  const ids = cardId === null ? [checkingId] : [checkingId, cardId];
+  const rows = await db
+    .select({ id: transactions.id, accountId: transactions.accountId, date: transactions.postedOn, cents: transactions.amountCents, balance: transactions.balanceCents, vendor: transactions.vendor, description: transactions.description })
+    .from(transactions)
+    .where(and(inArray(transactions.accountId, ids), gte(transactions.postedOn, from)))
+    .orderBy(transactions.postedOn, transactions.id);
+  // The balance going in: the last checking row before the window.
+  const [before] = await db
+    .select({ balance: transactions.balanceCents })
+    .from(transactions)
+    .where(and(eq(transactions.accountId, checkingId), sql`${transactions.postedOn} < ${from}`))
+    .orderBy(desc(transactions.postedOn), desc(transactions.id))
+    .limit(1);
+  let cents = before?.balance ?? rows.find((r) => r.accountId === checkingId)?.balance ?? 0;
+  const out: PastDay[] = [];
+  for (let date = from; date <= today; date = addDays(date, 1)) {
+    const items = rows.filter((r) => r.date === date);
+    for (const r of items) if (r.accountId === checkingId) cents = r.balance;
+    out.push({ date, cents, items: items.map((r) => ({ label: r.vendor ?? r.description, cents: r.cents, onCard: r.accountId !== checkingId })) });
+  }
+  return out;
+}
+
 /** Everything Home needs: the checking forecast, safe to pay, and the card's payoff pace. */
 export async function loadHome(db: Db, today: string): Promise<Home | null> {
   const open = await db.select().from(accounts).where(eq(accounts.archived, false)).orderBy(accounts.id);
@@ -59,60 +94,50 @@ export async function loadHome(db: Db, today: string): Promise<Home | null> {
   if (!bal) return null;
 
   // Bills the Bills screen tracks, sorted by the account their latest charge came from.
-  const bills = (await listBills(db)).filter((b) => b.active && b.status !== "ignored" && (b.status === "confirmed" || b.confidence !== "low"));
+  const bills = (await listBills(db)).filter(isTracked);
   const lastTx = bills.map((b) => (JSON.parse(b.txIds) as number[]).at(-1)!).filter(Boolean);
   const txAccount = new Map(
     lastTx.length ? (await db.select({ id: transactions.id, a: transactions.accountId }).from(transactions).where(inArray(transactions.id, lastTx))).map((t) => [t.id, t.a]) : [],
   );
-  const billIds = new Set(bills.flatMap((b) => JSON.parse(b.txIds) as number[]));
   const repeats: Repeat[] = await paychecks(db, checkingAcct.id, end);
   const onCard: typeof bills = [];
+  const cardRepeats: Repeat[] = [];
   for (const b of bills) {
     const v = billView(b, today);
     const r: Repeat = { label: b.vendor, cadence: v.cadence, anchorDay: b.anchorDay, next: v.due, cents: -v.amountCents, lowCents: -Math.max(v.amountCents, b.highCents), highCents: -Math.min(v.amountCents, b.lowCents), kind: "bill" };
     if (b.userCents !== null || b.fixed) Object.assign(r, { lowCents: r.cents, highCents: r.cents });
     const from = txAccount.get((JSON.parse(b.txIds) as number[]).at(-1)!);
     if (from === checkingAcct.id) repeats.push(r);
-    else if (open.find((a) => a.id === from)?.kind === "credit_card") onCard.push(b);
+    else if (open.find((a) => a.id === from)?.kind === "credit_card") {
+      onCard.push(b);
+      cardRepeats.push(r);
+    }
   }
 
-  // Everyday checking spending: what is not a transfer and not a bill.
-  const since = addDays(end, -7 * 12);
-  const outs = await db
-    .select({ id: transactions.id, date: transactions.postedOn, cents: transactions.amountCents })
-    .from(transactions)
-    .where(and(eq(transactions.accountId, checkingAcct.id), sql`${transactions.amountCents} < 0`, gte(transactions.postedOn, since), notTransfer));
-  const daily = dailySpend(outs.filter((o) => !billIds.has(o.id)).map((o) => ({ date: o.date, cents: -o.cents })), end);
+  // Category budgets: the part paid from checking comes out of checking; the card part slows the payoff.
+  const budgets = (await listBudgets(db)).filter((b) => b.pattern !== "off" && b.useCents > 0);
+  const drips: Drip[] = budgets.map((b) => ({ label: budgetLabel(b.category), monthlyCents: Math.round(b.useCents * b.checkingShare), pattern: b.pattern as Drip["pattern"], day: b.day }));
+  const budgetOnCard = budgets.reduce((t, b) => t + b.useCents * (1 - b.checkingShare), 0);
 
-  const f = forecast(bal.balanceCents, today, repeats, daily);
+  const f = forecast(bal.balanceCents, today, repeats, drips);
   const safe = safeToPay(f, checkingAcct.bufferCents ?? 0);
-  const cardBills = onCard
-    .map((b) => ({ b, v: billView(b, today) }))
-    .filter(({ v }) => v.due <= addDays(today, 14))
-    .map(({ b, v }) => ({ label: b.vendor, date: v.due, cents: -v.amountCents }));
+  const cardBills = forecast(0, today, cardRepeats, []).events.map((e) => ({ label: e.label, date: e.date, cents: e.cents }));
 
   const cardAcct = open.find((a) => a.kind === "credit_card");
+  const past = await history(db, checkingAcct.id, cardAcct?.id ?? null, today);
   let card: Home["card"] = null;
   if (cardAcct) {
     const { now, highCents } = await latestBalance(db, cardAcct.id);
     if (now) {
-      // Pace: card payments out of checking over the last 90 days; spending: bills on the card plus card purchases.
+      // Pace: card payments out of checking over the last 90 days; spending: bills on the card plus the card's share of budgets.
       const [paid] = await db
         .select({ c: sql<number>`coalesce(sum(-${transactions.amountCents}), 0)` })
         .from(transactions)
         .where(and(eq(transactions.accountId, checkingAcct.id), eq(transactions.flowNote, "Card payment"), gte(transactions.postedOn, addDays(end, -90))));
-      const cardRows = await db
-        .select({ id: transactions.id, date: transactions.postedOn, cents: transactions.amountCents })
-        .from(transactions)
-        .where(and(eq(transactions.accountId, cardAcct.id), notTransfer));
-      const dates = cardRows.map((r) => r.date).sort();
-      const cardDataDays = dates.length ? Math.max(1, (Date.parse(dates.at(-1)!) - Date.parse(dates[0])) / 86_400_000) : 0;
-      const billMonthly = onCard.reduce((s, b) => s + monthlyCents(b.userCents ?? b.typicalCents, billView(b, today).cadence), 0);
-      // A few days of card history is too little to judge everyday card spending by.
-      const everyday = cardDataDays >= 28 ? (cardRows.filter((r) => r.cents < 0 && !billIds.has(r.id)).reduce((s, r) => s - r.cents, 0) * 30.44) / cardDataDays : 0;
+      const billMonthly = onCard.reduce((t, b) => t + monthlyCents(b.userCents ?? b.typicalCents, billView(b, today).cadence), 0);
       const paidMonthly = Math.round((Number(paid.c) * 30.44) / 90);
-      card = { name: cardAcct.name, cents: now.balanceCents, asOf: now.asOf, highCents, cardDataDays, payoff: payoff(now.balanceCents, paidMonthly, Math.round(billMonthly + everyday), today) };
+      card = { name: cardAcct.name, cents: now.balanceCents, asOf: now.asOf, highCents, dueDay: cardAcct.dueDay, payoff: payoff(now.balanceCents, paidMonthly, Math.round(billMonthly + budgetOnCard), today) };
     }
   }
-  return { checking: { name: checkingAcct.name, cents: bal.balanceCents, asOf: bal.asOf }, forecast: f, safe, dailySpendCents: daily, cardBills, card };
+  return { checking: { name: checkingAcct.name, cents: bal.balanceCents, asOf: bal.asOf }, forecast: f, past, safe, budgetMonthlyCents: drips.reduce((t, d) => t + d.monthlyCents, 0), cardBills, card };
 }

@@ -335,3 +335,23 @@ export const bills = sqliteTable(
 );
 
 export type BillRow = typeof bills.$inferSelect;
+
+/**
+ * Your budget for one spending category: what it should forecast, and
+ * how. Bills are forecast on their own, so a budget covers the rest of
+ * the category, like groceries and gas. Without a row, BudgIT uses its
+ * suggestion from recent history, spread evenly over each day.
+ */
+export const budgets = sqliteTable("budgets", {
+  /** The category's name; follows a rename. */
+  category: text("category").primaryKey(),
+  /** Your monthly amount (positive cents), or null for BudgIT's suggestion. */
+  monthlyCents: integer("monthly_cents"),
+  /** daily: spread evenly. weekly: on a weekday (day 0 = Sunday). monthly: on a day of the month. off: not forecast. */
+  pattern: text("pattern").$type<"daily" | "weekly" | "monthly" | "off">().notNull().default("daily"),
+  day: integer("day"),
+  /** JSON array of transaction ids you left out of the suggestion, like a one-off splurge. */
+  excludeTxIds: text("exclude_tx_ids").notNull().default("[]"),
+});
+
+export type BudgetRow = typeof budgets.$inferSelect;
