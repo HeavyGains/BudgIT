@@ -16,8 +16,10 @@ export const dynamic = "force-dynamic";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+/** What a category comes to a month: its bills plus its everyday budget. */
+const monthTotal = (b: Budget) => (b.pattern !== "off" ? b.useCents : 0) + b.billMonthlyCents;
+
 function patternText(b: Budget): string {
-  if (!b.yours && b.spends.length > 0 && b.spends.every((s) => s.bill)) return "Only bills, forecast from Bills";
   if (b.pattern === "off") return "Not forecast";
   if (b.pattern === "weekly") return `Every ${WEEKDAYS[b.day ?? 0]}`;
   if (b.pattern === "monthly") return `Monthly on day ${b.day ?? 1}`;
@@ -35,18 +37,22 @@ export default async function BudgetPage() {
   const groups = [...groupRows.map((g) => ({ key: String(g.id), name: g.name, id: g.id as number | null })), { key: "other", name: "Other", id: null }]
     .map((g) => {
       const items = list.filter((b) => (b.category === null || b.category === TRANSFERS || !groupRows.some((r) => r.id === groupOf.get(b.category!)) ? null : groupOf.get(b.category!)) === g.id);
-      return { ...g, items, total: items.filter((b) => b.pattern !== "off").reduce((t, b) => t + b.useCents, 0) };
+      return { ...g, items, total: items.reduce((t, b) => t + monthTotal(b), 0) };
     })
     .filter((g) => g.items.length);
-  const forecast = list.filter((b) => b.pattern !== "off").reduce((t, b) => t + b.useCents, 0);
+  const everyday = list.filter((b) => b.pattern !== "off").reduce((t, b) => t + b.useCents, 0);
+  const billTotal = list.reduce((t, b) => t + b.billMonthlyCents, 0);
 
   return (
-    <Screen title="Budget" intro="What each category costs a month, not counting its bills, which are forecast on their own. Home's forecast takes these out of checking.">
+    <Screen title="Budget" intro="Everything each category costs a month: its bills (from Bills) and its everyday budget. Home's forecast uses both.">
       <section className="card setting">
         <div>
           <h2>
-            <span className="budget-amount">{formatCents(forecast)}</span> a month in budgets
+            <span className="budget-amount">{formatCents(everyday + billTotal)}</span> a month
           </h2>
+          <p className="muted">
+            Bills <span className="budget-amount">{formatCents(billTotal)}</span> · everyday <span className="budget-amount">{formatCents(everyday)}</span>
+          </p>
           <p className="muted">
             Suggestions are your average over the last {BUDGET_DAYS} days. Open a category to set your own amount, pick when it comes out, or leave
             one-off charges out of the suggestion.
@@ -83,9 +89,33 @@ export default async function BudgetPage() {
               <details>
                 <summary className="budget-row">
                   <span className="budget-name">{budgetLabel(b.category)}</span>
-                  <span className="muted">{[b.pattern === "daily" && !b.spends.every((x) => x.bill) ? "" : patternText(b), b.yours ? "yours" : ""].filter(Boolean).join(" · ")}</span>
-                  <span className="amount budget-amount">{formatCents(b.useCents)}</span>
+                  <span className="muted budget-split">
+                    {b.bills.length ? `bills ${formatCents(b.billMonthlyCents)} · ` : ""}everyday {formatCents(b.pattern === "off" ? 0 : b.useCents)}
+                    {b.pattern !== "daily" || b.yours ? ` (${[b.pattern === "daily" ? "" : patternText(b), b.yours ? "yours" : ""].filter(Boolean).join(", ")})` : ""}
+                  </span>
+                  <span className="amount budget-amount">{formatCents(monthTotal(b))}</span>
                 </summary>
+
+                {b.bills.length > 0 && (
+                  <>
+                    <h3 className="budget-sub">Bills</h3>
+                    <ul className="budget-tx">
+                      {b.bills.map((bill) => (
+                        <li key={bill.id}>
+                          <span className="muted" title="Next due">{shortDate(bill.due, bill.due)}</span>
+                          <span className="budget-tx-name">
+                            {bill.vendor} <span className="muted">· {bill.cadence}, {formatCents(-bill.amountCents)}</span>
+                          </span>
+                          <span className="amount" title="A month">{formatCents(-bill.monthlyCents)}/mo</span>
+                          <Link className="muted budget-tx-act" href="/bills">
+                            On Bills
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                    <h3 className="budget-sub">Everyday</h3>
+                  </>
+                )}
 
                 <form action={setBudget} className="form budget-form">
                   <input type="hidden" name="category" value={key} />
@@ -129,7 +159,7 @@ export default async function BudgetPage() {
                     {b.spends.map((s, i) => {
                       const out = b.exclude.has(s.txId);
                       return (
-                        <li key={`${s.txId}-${i}`} className={out || s.bill ? "budget-tx--out" : undefined}>
+                        <li key={`${s.txId}-${i}`} className={out ? "budget-tx--out" : s.bill ? "budget-tx--bill" : undefined}>
                           <span className="muted">{shortDate(s.date, today)}</span>
                           <span className="budget-tx-name">
                             {s.vendor}

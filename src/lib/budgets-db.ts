@@ -1,8 +1,9 @@
 import "server-only";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { accounts, budgets, transactions, type BudgetRow } from "@/db/schema";
-import { isTracked } from "./bills";
+import { billView, isTracked, localToday } from "./bills";
+import { cadenceInfo } from "./recurrence";
 import { dataEnd, listBills } from "./bills-db";
 import { BUDGET_DAYS, suggest, type Spend, type Suggestion } from "./budgets";
 import { categoryLists } from "./categories-db";
@@ -21,7 +22,13 @@ export type Pattern = BudgetRow["pattern"];
 export const TRANSFERS = "__transfers";
 export const TRANSFERS_LABEL = "Cash and transfers out";
 
+/** A tracked bill's part in a category: all of it, or its split share. */
+export type BillPart = { id: number; vendor: string; cadence: string; amountCents: number; monthlyCents: number; due: string };
+
 export type Budget = Suggestion & {
+  /** Bills in this category, forecast from Bills, and what they come to a month. */
+  bills: BillPart[];
+  billMonthlyCents: number;
   /** Your amount when you set one, else BudgIT's suggestion. */
   useCents: number;
   pattern: Pattern;
@@ -81,6 +88,8 @@ export async function listBudgets(db: Db): Promise<Budget[]> {
   exclude.set(null, exclude.get("") ?? new Set());
   const { spending } = await categoryLists(db);
   const found = new Map(suggest(await spends(db, end), end, exclude).map((s) => [s.category, s]));
+  const billParts = await billsByCategory(db, localToday());
+  for (const cat of billParts.keys()) if (!found.has(cat)) found.set(cat, { category: cat, monthlyCents: 0, checkingShare: 1, spends: [] });
   // Categories you set a budget for show up even without recent spending.
   for (const c of saved.keys()) {
     const cat = c === "" ? null : c;
@@ -89,8 +98,11 @@ export async function listBudgets(db: Db): Promise<Budget[]> {
   return [...found.values()]
     .map((s) => {
       const row = saved.get(s.category ?? "");
+      const bills = billParts.get(s.category) ?? [];
       return {
         ...s,
+        bills,
+        billMonthlyCents: bills.reduce((t, b) => t + b.monthlyCents, 0),
         useCents: row?.monthlyCents ?? s.monthlyCents,
         pattern: row?.pattern ?? "daily",
         day: row?.day ?? null,
@@ -98,7 +110,29 @@ export async function listBudgets(db: Db): Promise<Budget[]> {
         exclude: exclude.get(s.category) ?? new Set<number>(),
       };
     })
-    .sort((a, b) => b.useCents - a.useCents);
+    .sort((a, b) => b.useCents + b.billMonthlyCents - (a.useCents + a.billMonthlyCents));
+}
+
+/** Tracked bills by category; a split bill counts in each of its pieces' categories by share. */
+async function billsByCategory(db: Db, today: string): Promise<Map<string | null, BillPart[]>> {
+  const bills = (await listBills(db)).filter(isTracked);
+  const latest = bills.map((b) => idList(b.txIds).at(-1)).filter((n): n is number => n !== undefined);
+  const txs = latest.length ? await db.select({ id: transactions.id, category: transactions.category, cents: transactions.amountCents }).from(transactions).where(inArray(transactions.id, latest)) : [];
+  const byId = new Map(txs.map((t) => [t.id, t]));
+  const pieces = await splitsFor(db, latest);
+  const out = new Map<string | null, BillPart[]>();
+  for (const b of bills) {
+    const v = billView(b, today);
+    const last = idList(b.txIds).at(-1);
+    const tx = last === undefined ? undefined : byId.get(last);
+    const split = last === undefined ? [] : (pieces.get(last) ?? []);
+    const shares = split.length && tx?.cents ? split.map((p) => ({ category: p.category, share: p.amountCents / tx.cents })) : [{ category: tx?.category ?? null, share: 1 }];
+    for (const { category, share } of shares) {
+      const part = { id: b.id, vendor: b.vendor, cadence: cadenceInfo(v.cadence).label, amountCents: Math.round(v.amountCents * share), monthlyCents: Math.round(v.monthlyCents * share), due: v.due };
+      out.set(category, [...(out.get(category) ?? []), part]);
+    }
+  }
+  return out;
 }
 
 /** How a budget's category reads on screen. */

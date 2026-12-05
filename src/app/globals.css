@@ -692,18 +692,26 @@ a.add-item { color: inherit; text-decoration: none; }
 .budget-group-head .muted { font-weight: 400; font-size: 0.8125rem; }
 .budget-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; }
 .budget-item { border-top: 1px solid var(--border); }
-.budget-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; cursor: pointer; list-style: none; min-height: 40px; }
+.budget-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; gap: 12px; align-items: center; cursor: pointer; list-style: none; min-height: 40px; }
 .budget-row .muted { font-size: 0.8125rem; }
 .budget-row .amount { min-width: 90px; text-align: right; }
 .budget-item details[open] { padding-bottom: 10px; }
+.budget-sub { font-size: 0.875rem; margin: 12px 0 0; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.budget-split { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .budget-form { display: grid; gap: 10px; margin: 12px 0; }
 .budget-form label { display: grid; gap: 4px; }
 .budget-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .budget-tx { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
-.budget-tx li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto 92px; gap: 8px; align-items: center; min-height: 40px; border-top: 1px solid var(--border); }
+.budget-tx li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto 92px; gap: 8px; align-items: center; min-height: 40px; border-top: 1px solid var(--border); }
 .budget-tx-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .budget-tx--out .budget-tx-name, .budget-tx--out .amount { text-decoration: line-through; opacity: 0.55; }
+.budget-tx--bill .budget-tx-name, .budget-tx--bill .amount { opacity: 0.6; }
 .budget-tx-act { justify-self: end; font-size: 0.8125rem; min-height: 32px; padding: 0 10px; }
 @media (min-width: 768px) {
   .budget-form { grid-template-columns: 1fr 1.4fr 0.8fr auto; align-items: end; }
+}
+@media (max-width: 767px) {
+  .budget-row { grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 6px 0; }
+  .budget-row .budget-split { grid-column: 1; grid-row: 2; }
+  .budget-row .amount { grid-column: 2; grid-row: 1 / span 2; }
 }
