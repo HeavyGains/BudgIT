@@ -71,6 +71,10 @@ export default async function HomePage() {
     points[todayAt].items = [...posted.items, ...points[todayAt].items];
   }
   const bigBills = f.events.filter((e) => e.kind === "bill" && -e.cents >= BIG_BILL).length;
+  // Never more than the card owes; the rest is room to spare.
+  const owed = card ? Math.max(0, card.cents) : null;
+  const payable = owed === null ? safe.cents : Math.min(safe.cents, owed);
+  const spare = safe.cents - payable;
   const progress = card && card.highCents > 0 ? Math.min(1, Math.max(0, 1 - card.cents / card.highCents)) : 0;
 
   return (
@@ -89,10 +93,15 @@ export default async function HomePage() {
 
         <div className="home-side">
           <section className="card safe-card" aria-labelledby="safe-title">
-            <h2 id="safe-title">Safe to pay today</h2>
+            <h2 id="safe-title">{spare > 0 ? "Safe to pay off the card today" : "Safe to pay today"}</h2>
             <p className="safe-amount">
-              <span className="amount">{formatCents(safe.cents)}</span>
+              <span className="amount">{formatCents(payable)}</span>
             </p>
+            {spare > 0 && (
+              <p className="muted">
+                That clears the whole balance and still leaves <span className="amount">{formatCents(spare)}</span> above your buffer.
+              </p>
+            )}
             <details className="safe-math">
               <summary>How BudgIT got this</summary>
               <dl>
@@ -104,9 +113,17 @@ export default async function HomePage() {
                 <dd>{formatCents(safe.low.lowCents)}</dd>
                 <dt>Minus your buffer</dt>
                 <dd>{formatCents(-safe.bufferCents)}</dd>
+                <dt>Room to pay</dt>
+                <dd>{formatCents(safe.cents)}</dd>
+                {owed !== null && (
+                  <>
+                    <dt>Card owes</dt>
+                    <dd>{formatCents(owed)}</dd>
+                  </>
+                )}
                 <dt>Safe to pay</dt>
                 <dd>
-                  <strong>{formatCents(safe.cents)}</strong>
+                  <strong>{formatCents(payable)}</strong>
                 </dd>
               </dl>
               <p className="muted">
