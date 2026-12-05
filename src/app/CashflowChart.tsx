@@ -23,7 +23,8 @@ export type ChartPoint = {
 
 const W = 960;
 const H = 300;
-const PAD = { l: 8, r: 8, t: 14, b: 36 };
+const PAD = { l: 56, r: 8, t: 22, b: 36 };
+const THOUSAND = 100000;
 
 const short = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
 const day = (date: string, opts: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
@@ -46,8 +47,11 @@ const KIND_LABEL: Record<ChartItem["kind"], string> = {
 export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: ChartPoint[]; bufferCents: number; dailyBudgets: { label: string; cents: number }[] }) {
   const todayIndex = Math.max(0, points.findIndex((p) => p.future));
   const [sel, setSel] = useState(todayIndex);
-  const top = Math.max(...points.map((p) => p.highCents), bufferCents);
-  const bottom = Math.min(...points.map((p) => p.lowCents), bufferCents, 0);
+  // The axis runs in whole $1,000 steps (wider steps if the range is huge).
+  const top = Math.ceil(Math.max(...points.map((p) => p.highCents), bufferCents) / THOUSAND) * THOUSAND;
+  const bottom = Math.floor(Math.min(...points.map((p) => p.lowCents), bufferCents, 0) / THOUSAND) * THOUSAND;
+  const step = [1, 2, 5, 10, 20, 50].map((n) => n * THOUSAND).find((s) => (top - bottom) / s <= 16) ?? 100 * THOUSAND;
+  const ticks = Array.from({ length: Math.floor((top - bottom) / step) + 1 }, (_, i) => bottom + i * step);
   const span = top - bottom || 1;
   const x = (i: number) => PAD.l + (i / (points.length - 1)) * (W - PAD.l - PAD.r);
   const y = (c: number) => PAD.t + ((top - c) / span) * (H - PAD.t - PAD.b);
@@ -103,10 +107,22 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
         {months.map((m) => (
           <line key={`m${m.i}`} className="cf-month" x1={x(m.i)} x2={x(m.i)} y1={PAD.t} y2={base + 5} />
         ))}
+        <rect className="cf-pastbg" x={PAD.l} y={PAD.t} width={Math.max(0, x(todayIndex) - PAD.l)} height={base - PAD.t} />
+        {ticks.map((t) => (
+          <g key={`y${t}`}>
+            <line className={t === 0 ? "cf-zero" : "cf-grid"} x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} />
+            <text className="cf-label" x={PAD.l - 6} y={y(t) + 4} textAnchor="end">
+              {t < 0 ? "-" : ""}${(Math.abs(t) / 100).toLocaleString("en-US")}
+            </text>
+          </g>
+        ))}
         {bottom < 0 && <line className="cf-zero" x1={PAD.l} x2={W - PAD.r} y1={y(0)} y2={y(0)} />}
         <path className="cf-band" d={band} />
         <line className="cf-buffer" x1={PAD.l} x2={W - PAD.r} y1={y(bufferCents)} y2={y(bufferCents)} />
-        <line className="cf-today" x1={x(todayIndex)} x2={x(todayIndex)} y1={PAD.t} y2={H - PAD.b} />
+        <line className="cf-today" x1={x(todayIndex)} x2={x(todayIndex)} y1={PAD.t - 4} y2={base} />
+        <text className="cf-today-label" x={x(todayIndex)} y={PAD.t - 8} textAnchor="middle">
+          Today
+        </text>
         {points.map((pt, i) =>
           pt.items.some((it) => it.kind === "card-due") ? <line key={`due${i}`} className="cf-due" x1={x(i)} x2={x(i)} y1={PAD.t} y2={H - PAD.b} /> : null,
         )}
@@ -122,10 +138,7 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
             {m.label}
           </text>
         ))}
-        <text className="cf-label" x={PAD.l + 2} y={PAD.t + 10}>
-          {short(top)}
-        </text>
-        <text className="cf-label" x={PAD.l + 2} y={y(bufferCents) - 4}>
+        <text className="cf-label" x={PAD.l + 4} y={y(bufferCents) - 4}>
           Buffer {short(bufferCents)}
         </text>
         <line className="cf-sel" x1={x(sel)} x2={x(sel)} y1={PAD.t} y2={H - PAD.b} />

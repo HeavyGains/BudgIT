@@ -231,7 +231,10 @@ button { font: inherit; color: inherit; }
 .cashflow svg { touch-action: pan-y; cursor: crosshair; border-radius: 6px; }
 .cashflow svg:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .cf-past { fill: none; stroke: var(--text-muted); stroke-width: 2; stroke-linejoin: round; }
-.cf-today { stroke: var(--text-muted); stroke-width: 1; opacity: 0.6; }
+.cf-today { stroke: var(--accent); stroke-width: 2.5; }
+.cf-today-label { fill: var(--accent); font-size: 12px; font-weight: 700; font-family: var(--font-sans); }
+.cf-pastbg { fill: var(--text-muted); opacity: 0.07; }
+.cf-grid { stroke: var(--border); stroke-width: 1; opacity: 0.5; }
 .cf-due { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 4; }
 .cf-sel { stroke: var(--text); stroke-width: 1; opacity: 0.5; }
 .cf-sel-dot { fill: var(--surface); stroke: var(--text); stroke-width: 2; }
