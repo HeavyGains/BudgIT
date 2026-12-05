@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
-import { accounts, budgets, categories, categoryGroups, paystubs, questions, splitRules, transactionSplits, transactions, vendorRules, type Category, type CategoryGroup } from "@/db/schema";
+import { accounts, budgets, categories, categoryGroups, expected, paystubs, questions, splitRules, transactionSplits, transactions, vendorRules, type Category, type CategoryGroup } from "@/db/schema";
 import { cleanCategoryName, layoutProblem, swapChoice, type CategoryKind, type CategoryLayout, type CategoryLists } from "./categories";
 import { renameLines } from "./paystubs";
 import { renameRulePart } from "./splits";
@@ -194,6 +194,7 @@ export async function renameCategory(db: Db, id: number, raw: string): Promise<s
     await tx.update(transactionSplits).set({ category: name }).where(eq(transactionSplits.category, from));
     await renameInSplitRules(tx, from, name);
     await tx.update(budgets).set({ category: name }).where(eq(budgets.category, from));
+    await tx.update(expected).set({ category: name }).where(eq(expected.category, from));
     await tx.update(vendorRules).set({ category: name }).where(eq(vendorRules.category, from));
     for (const q of asked) {
       const suggestion = q.suggestion === from ? name : q.suggestion;
@@ -262,6 +263,7 @@ export async function removeCategory(db: Db, id: number, moveToId: number | null
     }
     await renameInSplitRules(tx, from, to);
     await tx.delete(budgets).where(eq(budgets.category, from));
+    await tx.update(expected).set({ category: to }).where(eq(expected.category, from));
     await tx.delete(categories).where(eq(categories.id, id));
   });
   await refreshVendors(db);

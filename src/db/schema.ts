@@ -355,6 +355,69 @@ export const budgets = sqliteTable("budgets", {
   day: integer("day"),
   /** JSON array of transaction ids you left out of the suggestion, like a one-off splurge. */
   excludeTxIds: text("exclude_tx_ids").notNull().default("[]"),
+  /** Your note on how to forecast this category, like "estimate amount and frequency from past transactions". Ask BudgIT reads it. */
+  note: text("note"),
 });
 
 export type BudgetRow = typeof budgets.$inferSelect;
+
+/**
+ * Something you expect that is not in your history yet, like each car's
+ * DMV registration. Yearly items come back on the same month and day each
+ * year; once items happen on their date. The checking forecast counts them.
+ */
+export const expected = sqliteTable("expected", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  label: text("label").notNull(),
+  /** Spending category it counts in, or null. */
+  category: text("category"),
+  /** Positive cents. */
+  amountCents: integer("amount_cents").notNull(),
+  /** yearly: every year on this month and day. once: on this date only. */
+  repeat: text("repeat").$type<"yearly" | "once">().notNull(),
+  /** YYYY-MM-DD: the first (or only) date. */
+  on: text("on").notNull(),
+  note: text("note"),
+  createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+});
+
+export type ExpectedRow = typeof expected.$inferSelect;
+
+/** One Ask BudgIT conversation, kept as the exact messages sent to the AI. */
+export const chats = sqliteTable("chats", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** JSON array of the API messages, tool calls and results included. */
+  messages: text("messages").notNull().default("[]"),
+  createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+});
+
+export type ChatRow = typeof chats.$inferSelect;
+
+/**
+ * A change Ask BudgIT proposed. Nothing is saved until you apply it;
+ * the stored payload is what gets applied, not anything the page sends.
+ */
+export const proposals = sqliteTable(
+  "proposals",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    chatId: integer("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    /** JSON of the change. */
+    payload: text("payload").notNull(),
+    /** One line saying what it does, like "Fuel: $180 a month, every Friday". */
+    summary: text("summary").notNull(),
+    why: text("why"),
+    status: text("status").$type<"pending" | "applied" | "dismissed" | "failed">().notNull().default("pending"),
+    error: text("error"),
+    /** True once the AI has been told how it went. */
+    told: integer("told", { mode: "boolean" }).notNull().default(false),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [index("proposals_chat").on(t.chatId)],
+);
+
+export type ProposalRow = typeof proposals.$inferSelect;

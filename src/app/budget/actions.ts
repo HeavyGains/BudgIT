@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
-import { saveBudget, toggleExclude, type Pattern } from "@/lib/budgets-db";
+import { saveBudget, saveBudgetNote, toggleExclude, type Pattern } from "@/lib/budgets-db";
 import { isCategory } from "@/lib/categories-db";
 import { saveVendorChoice } from "@/lib/vendors-db";
 import { vendorRules, transactions } from "@/db/schema";
@@ -50,4 +50,10 @@ export async function moveCharge(form: FormData) {
   await saveVendorChoice(db, tx, { vendor: rule?.vendor ?? "", category, everyFromVendor: form.get("every") === "1" });
   done();
   revalidatePath("/activity");
+}
+
+/** Your note on how to forecast a category. Ask BudgIT reads it. */
+export async function setNote(form: FormData) {
+  await saveBudgetNote(await getDb(), String(form.get("category") ?? ""), String(form.get("note") ?? ""));
+  revalidatePath("/budget");
 }

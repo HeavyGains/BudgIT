@@ -5,11 +5,11 @@ import { getDb } from "@/db";
 import { localToday, shortDate } from "@/lib/bills";
 import { refreshBills } from "@/lib/bills-db";
 import { BUDGET_DAYS } from "@/lib/budgets";
-import { budgetLabel, listBudgets, TRANSFERS, type Budget } from "@/lib/budgets-db";
+import { budgetLabel, budgetNotes, listBudgets, TRANSFERS, type Budget } from "@/lib/budgets-db";
 import { listCategories, listGroups } from "@/lib/categories-db";
 import { formatCents } from "@/lib/money";
 import { refreshVendors } from "@/lib/vendors-db";
-import { flipExclude, moveCharge, setBudget } from "./actions";
+import { flipExclude, moveCharge, setBudget, setNote } from "./actions";
 import { MoveCloser } from "./MoveCloser";
 
 export const metadata: Metadata = { title: "Budget" };
@@ -32,7 +32,7 @@ export default async function BudgetPage() {
   await refreshVendors(db);
   await refreshBills(db);
   const today = localToday();
-  const [list, groupRows, cats] = await Promise.all([listBudgets(db), listGroups(db), listCategories(db)]);
+  const [list, groupRows, cats, notes] = await Promise.all([listBudgets(db), listGroups(db), listCategories(db), budgetNotes(db)]);
   // Budgets sit under their category's major group; transfers and Uncategorized go last.
   const groupOf = new Map(cats.map((c) => [c.name, c.groupId]));
   // Every category to move a charge to, under its group.
@@ -152,6 +152,15 @@ export default async function BudgetPage() {
                       </button>
                     )}
                   </div>
+                </form>
+
+                <form action={setNote} className="form budget-note">
+                  <input type="hidden" name="category" value={key} />
+                  <label>
+                    Note for Ask BudgIT
+                    <textarea name="note" rows={2} maxLength={1000} defaultValue={notes.get(key) ?? ""} placeholder="Like: estimate forecasted amount and frequency from past transactions" />
+                  </label>
+                  <button className="button">Save note</button>
                 </form>
 
                 <p className="muted">

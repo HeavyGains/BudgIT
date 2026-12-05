@@ -158,3 +158,15 @@ export async function toggleExclude(db: Db, category: string, txId: number) {
   const excludeTxIds = JSON.stringify([...list]);
   await db.insert(budgets).values({ category, excludeTxIds }).onConflictDoUpdate({ target: budgets.category, set: { excludeTxIds } });
 }
+
+/** Your note on how to forecast a category; blank clears it. */
+export async function saveBudgetNote(db: Db, category: string, text: string) {
+  const note = text.trim().slice(0, 1000) || null;
+  await db.insert(budgets).values({ category, note }).onConflictDoUpdate({ target: budgets.category, set: { note } });
+}
+
+/** Every category note, by budget key ("" = Uncategorized). */
+export async function budgetNotes(db: Db): Promise<Map<string, string>> {
+  const rows = await db.select({ category: budgets.category, note: budgets.note }).from(budgets);
+  return new Map(rows.filter((r) => r.note).map((r) => [r.category, r.note!]));
+}

@@ -7,6 +7,8 @@ import { billView, isTracked } from "./bills";
 import { budgetLabel, listBudgets } from "./budgets-db";
 import { dataEnd, listBills } from "./bills-db";
 import { forecast, lowFrom, safeToPay, type Drip, type Forecast, type ForecastEvent, type Repeat, type SafeToPay } from "./forecast";
+import { forecastInputs } from "./expected";
+import { listExpected } from "./expected-db";
 import { addDays, cadenceInfo, findSeries, looksStopped, type Charge } from "./recurrence";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
@@ -145,6 +147,10 @@ export async function loadHome(db: Db, today: string): Promise<Home | null> {
     }
   }
 
+  // Expected items (Plan), like a yearly registration, come out of checking.
+  const expectedIn = forecastInputs(await listExpected(db), today);
+  repeats.push(...expectedIn.repeats);
+
   // Category budgets: the part paid from checking comes out of checking; the card part slows the payoff.
   const budgets = (await listBudgets(db)).filter((b) => b.pattern !== "off" && b.useCents > 0);
   const drips: Drip[] = budgets.map((b) => ({ label: budgetLabel(b.category), monthlyCents: Math.round(b.useCents * b.checkingShare), pattern: b.pattern as Drip["pattern"], day: b.day }));
@@ -158,8 +164,8 @@ export async function loadHome(db: Db, today: string): Promise<Home | null> {
 
   const buffer = checkingAcct.bufferCents ?? 0;
   // Safe to pay leaves the planned payment out: it's what the plan should fit under.
-  const safe = safeToPay(forecast(bal.balanceCents, today, repeats, drips), buffer);
-  const f = forecast(bal.balanceCents, today, repeats, drips, 90, planEvent);
+  const safe = safeToPay(forecast(bal.balanceCents, today, repeats, drips, 90, expectedIn.once), buffer);
+  const f = forecast(bal.balanceCents, today, repeats, drips, 90, [...planEvent, ...expectedIn.once]);
   const cardBills = forecast(0, today, cardRepeats, []).events.map((e) => ({ label: e.label, date: e.date, cents: e.cents }));
 
   const past = await history(db, checkingAcct.id, cardAcct?.id ?? null, today);
