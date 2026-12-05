@@ -41,7 +41,7 @@ export type Forecast = {
 const MONTH_DAYS = 30.44;
 
 /** A bill or charge this big or bigger (cents) gets a marker on the chart. */
-export const BIG_BILL = 10000;
+export const BIG_BILL = 30000;
 
 /** The dates a weekly or monthly budget is taken on, after today. */
 function dripDates(d: Drip, today: string, end: string): string[] {

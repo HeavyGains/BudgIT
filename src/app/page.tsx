@@ -83,7 +83,7 @@ export default async function HomePage() {
           <h2 id="cashflow-title">{home.checking.name}: last 30 days and next 90</h2>
           <CashflowChart points={points} bufferCents={safe.bufferCents} dailyBudgets={f.daily} />
           <p className="muted">
-            Lowest ahead: {formatCents(f.low.lowCents)} on {shortDate(f.low.date, today)}, if bills run high and pay runs low. {bigBills} bills of $100 or more in the next 90 days. Everyday spending comes from your <Link href="/budget">budgets</Link>, about {formatCents(home.budgetMonthlyCents)} a month from checking.
+            Lowest ahead: {formatCents(f.low.lowCents)} on {shortDate(f.low.date, today)}, if bills run high and pay runs low. {bigBills} bills of $300 or more in the next 90 days. Everyday spending comes from your <Link href="/budget">budgets</Link>, about {formatCents(home.budgetMonthlyCents)} a month from checking.
           </p>
         </section>
 

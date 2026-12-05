@@ -21,9 +21,9 @@ export type ChartPoint = {
   items: ChartItem[];
 };
 
-const W = 640;
-const H = 240;
-const PAD = { l: 8, r: 8, t: 14, b: 22 };
+const W = 960;
+const H = 300;
+const PAD = { l: 8, r: 8, t: 14, b: 36 };
 
 const short = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
 const day = (date: string, opts: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
@@ -56,6 +56,9 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
   const ahead = points.slice(todayIndex);
   const band = path(ahead.map((p) => p.highCents), todayIndex) + ahead.map((p, i) => `L${x(points.length - 1 - i).toFixed(1)} ${y(ahead[ahead.length - 1 - i].lowCents).toFixed(1)}`).join(" ") + "Z";
   const months = points.flatMap((p, i) => (p.date.endsWith("-01") ? [{ i, label: day(p.date, { month: "short" }) }] : []));
+  // Weeks start on Sunday.
+  const weeks = points.flatMap((p, i) => (new Date(`${p.date}T12:00:00Z`).getUTCDay() === 0 ? [{ i, label: String(Number(p.date.slice(8))) }] : []));
+  const base = H - PAD.b;
   const p = points[sel];
   const moved = p.items.reduce((t, it) => t + (it.kind === "posted" ? (it.cents ?? 0) : 0), 0);
 
@@ -86,6 +89,20 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
         onPointerDown={pick}
         onKeyDown={key}
       >
+        {points.map((_, i) => (
+          <line key={`d${i}`} className="cf-tick" x1={x(i)} x2={x(i)} y1={base} y2={base + 3} />
+        ))}
+        {weeks.map((w) => (
+          <g key={`w${w.i}`}>
+            <line className="cf-week" x1={x(w.i)} x2={x(w.i)} y1={PAD.t} y2={base + 5} />
+            <text className="cf-label cf-label--small" x={x(w.i)} y={base + 15} textAnchor="middle">
+              {w.label}
+            </text>
+          </g>
+        ))}
+        {months.map((m) => (
+          <line key={`m${m.i}`} className="cf-month" x1={x(m.i)} x2={x(m.i)} y1={PAD.t} y2={base + 5} />
+        ))}
         {bottom < 0 && <line className="cf-zero" x1={PAD.l} x2={W - PAD.r} y1={y(0)} y2={y(0)} />}
         <path className="cf-band" d={band} />
         <line className="cf-buffer" x1={PAD.l} x2={W - PAD.r} y1={y(bufferCents)} y2={y(bufferCents)} />
@@ -101,7 +118,7 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
           return cls ? <circle key={i} className={cls} cx={x(i)} cy={y(pt.cents)} r={kinds.has("budget") && kinds.size === 1 ? 2.5 : 4} /> : null;
         })}
         {months.map((m) => (
-          <text key={m.i} className="cf-label" x={x(m.i)} y={H - 6} textAnchor="middle">
+          <text key={m.i} className="cf-label" x={x(m.i) + 3} y={H - 4}>
             {m.label}
           </text>
         ))}
@@ -116,9 +133,10 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
       </svg>
       <ul className="cf-key muted" aria-hidden="true">
         <li><i className="cf-dot--pay" /> Paycheck</li>
-        <li><i className="cf-dot--bill" /> Bill $100+</li>
+        <li><i className="cf-dot--bill" /> Bill or charge $300+</li>
         <li><i className="cf-dot--budget" /> Budget day</li>
         <li><i className="cf-key-due" /> Card due</li>
+        <li>Small numbers: each Sunday</li>
       </ul>
 
       <figcaption className="cf-day" aria-live="polite">

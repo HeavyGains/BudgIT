@@ -5,7 +5,8 @@ import { getDb } from "@/db";
 import { localToday, shortDate } from "@/lib/bills";
 import { refreshBills } from "@/lib/bills-db";
 import { BUDGET_DAYS } from "@/lib/budgets";
-import { budgetLabel, listBudgets, type Budget } from "@/lib/budgets-db";
+import { budgetLabel, listBudgets, TRANSFERS, type Budget } from "@/lib/budgets-db";
+import { listCategories, listGroups } from "@/lib/categories-db";
 import { formatCents } from "@/lib/money";
 import { refreshVendors } from "@/lib/vendors-db";
 import { flipExclude, setBudget } from "./actions";
@@ -28,7 +29,15 @@ export default async function BudgetPage() {
   await refreshVendors(db);
   await refreshBills(db);
   const today = localToday();
-  const list = await listBudgets(db);
+  const [list, groupRows, cats] = await Promise.all([listBudgets(db), listGroups(db), listCategories(db)]);
+  // Budgets sit under their category's major group; transfers and Uncategorized go last.
+  const groupOf = new Map(cats.map((c) => [c.name, c.groupId]));
+  const groups = [...groupRows.map((g) => ({ key: String(g.id), name: g.name, id: g.id as number | null })), { key: "other", name: "Other", id: null }]
+    .map((g) => {
+      const items = list.filter((b) => (b.category === null || b.category === TRANSFERS || !groupRows.some((r) => r.id === groupOf.get(b.category!)) ? null : groupOf.get(b.category!)) === g.id);
+      return { ...g, items, total: items.filter((b) => b.pattern !== "off").reduce((t, b) => t + b.useCents, 0) };
+    })
+    .filter((g) => g.items.length);
   const forecast = list.filter((b) => b.pattern !== "off").reduce((t, b) => t + b.useCents, 0);
 
   return (
@@ -57,19 +66,24 @@ export default async function BudgetPage() {
         </section>
       )}
 
-      <ul className="budget-list">
-        {list.map((b) => {
+      <div className="budget-groups">
+        {groups.map((g) => (
+          <details key={g.key} className="card budget-group">
+            <summary className="budget-group-head">
+              <span>{g.name}</span>
+              <span className="muted">{g.items.length}</span>
+              <span className="amount budget-amount">{formatCents(g.total)}</span>
+            </summary>
+            <ul className="budget-list">
+        {g.items.map((b) => {
           const key = b.category ?? "";
           const counted = b.spends.filter((s) => !s.bill);
           return (
-            <li key={key} className="card">
+            <li key={key} className="budget-item">
               <details>
                 <summary className="budget-row">
                   <span className="budget-name">{budgetLabel(b.category)}</span>
-                  <span className="muted">
-                    {patternText(b)}
-                    {b.yours ? " · your amount" : ""}
-                  </span>
+                  <span className="muted">{[b.pattern === "daily" && !b.spends.every((x) => x.bill) ? "" : patternText(b), b.yours ? "yours" : ""].filter(Boolean).join(" · ")}</span>
                   <span className="amount budget-amount">{formatCents(b.useCents)}</span>
                 </summary>
 
@@ -142,7 +156,10 @@ export default async function BudgetPage() {
             </li>
           );
         })}
-      </ul>
+            </ul>
+          </details>
+        ))}
+      </div>
     </Screen>
   );
 }
