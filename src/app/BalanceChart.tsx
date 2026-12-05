@@ -15,6 +15,8 @@ const day = (date: string, opts: Intl.DateTimeFormatOptions) => new Date(`${date
 export function BalanceChart({ points, label, projection }: { points: BalancePoint[]; label: string; projection: string }) {
   const todayIdx = Math.max(0, points.findLastIndex((p) => !p.future));
   const [sel, setSel] = useState(todayIdx);
+  // The day's box floats over the chart while you point at it, so the page never changes length.
+  const [active, setActive] = useState(false);
   if (points.length < 2) return null;
 
   const values = points.map((p) => p.cents);
@@ -32,6 +34,7 @@ export function BalanceChart({ points, label, projection }: { points: BalancePoi
   const labelEvery = Math.ceil(months.length / 12);
 
   function pick(e: PointerEvent<SVGSVGElement>) {
+    setActive(true);
     const r = e.currentTarget.getBoundingClientRect();
     const px = ((e.clientX - r.left) / r.width) * W;
     setSel(Math.min(points.length - 1, Math.max(0, Math.round(((px - PAD.l) / (W - PAD.l - PAD.r)) * (points.length - 1)))));
@@ -40,12 +43,14 @@ export function BalanceChart({ points, label, projection }: { points: BalancePoi
     const d = { ArrowLeft: -1, ArrowRight: 1, PageUp: -30, PageDown: 30, Home: -points.length, End: points.length }[e.key];
     if (!d) return;
     e.preventDefault();
+    setActive(true);
     setSel((s) => Math.min(points.length - 1, Math.max(0, s + d)));
   }
 
   const p = points[sel];
   return (
     <figure className="cashflow bal-chart">
+      <div className="cf-plot">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
@@ -53,7 +58,9 @@ export function BalanceChart({ points, label, projection }: { points: BalancePoi
         tabIndex={0}
         onPointerMove={pick}
         onPointerDown={pick}
+        onPointerLeave={(e) => e.pointerType === "mouse" && setActive(false)}
         onKeyDown={key}
+        onBlur={() => setActive(false)}
       >
         {todayIdx > 0 && <rect className="cf-pastbg" x={PAD.l} y={PAD.t} width={x(todayIdx) - PAD.l} height={H - PAD.t - PAD.b} />}
         {ticks.map((t) => (
@@ -84,7 +91,7 @@ export function BalanceChart({ points, label, projection }: { points: BalancePoi
         <line className="cf-sel" x1={x(sel)} x2={x(sel)} y1={PAD.t} y2={H - PAD.b} />
         <circle className="cf-sel-dot" cx={x(sel)} cy={y(p.cents)} r={5} />
       </svg>
-      <div className="cf-day" aria-live="polite">
+      <div className={`cf-day ${x(sel) > W / 2 ? "cf-day--left" : "cf-day--right"}${active ? "" : " cf-day--idle"}`} aria-live="polite">
         <div className="cf-day-head">
           <b>{day(p.date, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</b>
           <span className="muted">{p.future ? "projected" : label}</span>
@@ -102,6 +109,7 @@ export function BalanceChart({ points, label, projection }: { points: BalancePoi
           </ul>
         )}
         {p.future && <p className="muted">{projection}</p>}
+      </div>
       </div>
     </figure>
   );

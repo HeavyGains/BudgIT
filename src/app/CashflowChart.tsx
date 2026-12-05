@@ -47,6 +47,8 @@ const KIND_LABEL: Record<ChartItem["kind"], string> = {
 export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: ChartPoint[]; bufferCents: number; dailyBudgets: { label: string; cents: number }[] }) {
   const todayIndex = Math.max(0, points.findIndex((p) => p.future));
   const [sel, setSel] = useState(todayIndex);
+  // The day's box floats over the chart while you point at it, so the page never changes length.
+  const [active, setActive] = useState(false);
   // The axis runs in whole $1,000 steps (wider steps if the range is huge).
   const top = Math.ceil(Math.max(...points.map((p) => p.highCents), bufferCents) / THOUSAND) * THOUSAND;
   const bottom = Math.floor(Math.min(...points.map((p) => p.lowCents), bufferCents, 0) / THOUSAND) * THOUSAND;
@@ -67,6 +69,7 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
   const moved = p.items.reduce((t, it) => t + (it.kind === "posted" ? (it.cents ?? 0) : 0), 0);
 
   function pick(e: PointerEvent<SVGSVGElement>) {
+    setActive(true);
     const box = e.currentTarget.getBoundingClientRect();
     const at = ((e.clientX - box.left) / box.width) * W;
     setSel(Math.min(points.length - 1, Math.max(0, Math.round(((at - PAD.l) / (W - PAD.l - PAD.r)) * (points.length - 1)))));
@@ -75,11 +78,13 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
     const step = { ArrowLeft: -1, ArrowRight: 1, Home: -points.length, End: points.length }[e.key];
     if (!step) return;
     e.preventDefault();
+    setActive(true);
     setSel((s) => Math.min(points.length - 1, Math.max(0, s + step)));
   }
 
   return (
     <figure className="cashflow">
+      <div className="cf-plot">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="slider"
@@ -91,7 +96,9 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
         aria-valuetext={`${day(p.date, { weekday: "short", month: "short", day: "numeric" })}: ${formatCents(p.cents)}`}
         onPointerMove={pick}
         onPointerDown={pick}
+        onPointerLeave={(e) => e.pointerType === "mouse" && setActive(false)}
         onKeyDown={key}
+        onBlur={() => setActive(false)}
       >
         {points.map((_, i) => (
           <line key={`d${i}`} className="cf-tick" x1={x(i)} x2={x(i)} y1={base} y2={base + 3} />
@@ -144,15 +151,7 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
         <line className="cf-sel" x1={x(sel)} x2={x(sel)} y1={PAD.t} y2={H - PAD.b} />
         <circle className="cf-sel-dot" cx={x(sel)} cy={y(p.cents)} r={5} />
       </svg>
-      <ul className="cf-key muted" aria-hidden="true">
-        <li><i className="cf-dot--pay" /> Paycheck</li>
-        <li><i className="cf-dot--bill" /> Bill or charge $300+</li>
-        <li><i className="cf-dot--budget" /> Budget day</li>
-        <li><i className="cf-key-due" /> Card due</li>
-        <li>Small numbers: each Sunday</li>
-      </ul>
-
-      <figcaption className="cf-day" aria-live="polite">
+      <div className={`cf-day ${x(sel) > W / 2 ? "cf-day--left" : "cf-day--right"}${active ? "" : " cf-day--idle"}`} aria-live="polite">
         <div className="cf-day-head">
           <strong>{day(p.date, { weekday: "short", month: "short", day: "numeric" })}</strong>
           <span className="muted">{p.future ? (sel === todayIndex ? "Today" : "Forecast") : "What happened"}</span>
@@ -177,23 +176,21 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
           <p className="muted">{p.future ? "No bills or paychecks." : "Nothing posted."}</p>
         )}
         {p.future && sel > todayIndex && dailyBudgets.length > 0 && (
-          <details className="cf-daily">
-            <summary>
-              Everyday budgets: <span className="amount amount--out">{formatCents(dailyBudgets.reduce((t, d) => t + d.cents, 0))}</span> a day
-            </summary>
-            <ul className="cf-items">
-              {dailyBudgets.map((d) => (
-                <li key={d.label}>
-                  <span>{d.label}</span>
-                  <span />
-                  <span className="amount amount--out">{formatCents(d.cents)}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
+          <p className="muted">
+            Plus everyday budgets: <span className="amount amount--out">{formatCents(dailyBudgets.reduce((t, d) => t + d.cents, 0))}</span> a day
+          </p>
         )}
         {!p.future && p.items.length > 1 && <p className="muted">Checking moved {formatCents(moved)} this day.</p>}
-      </figcaption>
+      </div>
+      </div>
+      <ul className="cf-key muted" aria-hidden="true">
+        <li><i className="cf-dot--pay" /> Paycheck</li>
+        <li><i className="cf-dot--bill" /> Bill or charge $300+</li>
+        <li><i className="cf-dot--budget" /> Budget day</li>
+        <li><i className="cf-key-due" /> Card due</li>
+        <li>Small numbers: each Sunday</li>
+      </ul>
+
     </figure>
   );
 }
