@@ -24,22 +24,49 @@ desktop.
    npm run dev
    ```
 
-4. Open http://localhost:3000.
+4. Open http://localhost:3001.
 
 ### Open it on your phone (same Wi-Fi)
 
-`npm run dev` prints a **Network** address such as `http://192.168.1.20:3000`.
-Open that on your phone. If Windows asks whether to allow Node.js on private
+On your phone, open `http://<your PC IP>:3001`, for example
+`http://192.168.1.20:3001`. If Windows asks whether to allow Node.js on private
 networks, choose **Allow**. Access from outside your home comes later
 (PR 15).
+
+## Keep it running (always on)
+
+BudgIT can run in the background as a production build, start when you sign
+in to Windows, and restart itself if it crashes.
+
+```powershell
+npm run live:install   # once: start BudgIT at every sign-in, and start it now
+npm run live:status    # is it running? shows the last log lines
+npm run live:update    # after pulling new code: rebuild and restart
+```
+
+To try a branch with live reload, free the port first:
+
+```powershell
+npm run live:stop
+npm run dev
+```
+
+When you are done, press Ctrl+C and run `npm run live:update` (or
+`npm run live:start` if the code did not change). Only one server can use
+port 3001 at a time. The log is `logs/live.log`. `npm run live:uninstall`
+removes the auto-start.
+
+The PC has to stay awake for your phone to reach it: in Settings, System,
+Power, set "Make my device sleep after" to Never when plugged in.
 
 ## Scripts
 
 | Command             | What it does                      |
 | ------------------- | --------------------------------- |
-| `npm run dev`       | Dev server with live reload       |
+| `npm run dev`       | Dev server with live reload on port 3001 |
 | `npm run build`     | Production build                  |
-| `npm start`         | Serve the production build        |
+| `npm start`         | Serve the production build on port 3001 |
+| `npm run live:*`    | Always-on server: install, uninstall, start, stop, update, status |
 | `npm run lint`      | ESLint                            |
 | `npm run typecheck` | TypeScript check                  |
 | `npm test`          | Unit tests (Vitest)               |

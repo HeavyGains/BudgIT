@@ -15,3 +15,6 @@ AGENTS.md
 
 # Bank exports dropped in for testing
 samples/
+
+# Always-on server log (npm run live:*)
+logs/
