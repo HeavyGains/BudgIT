@@ -21,10 +21,11 @@ export async function setBudget(form: FormData) {
   const cents = form.get("reset") || !text ? null : parseCents(text);
   if (cents !== null && cents < 0) return;
   const [kind, weekday] = String(form.get("pattern") ?? "daily").split(":");
-  if (!["daily", "weekly", "monthly", "off"].includes(kind)) return;
+  if (!["daily", "weekly", "monthly", "every", "off"].includes(kind)) return;
   let day: number | null = null;
   if (kind === "weekly") day = Math.min(6, Math.max(0, Number(weekday) || 0));
   if (kind === "monthly") day = Math.min(31, Math.max(1, Math.round(Number(form.get("day")) || 1)));
+  if (kind === "every") day = Math.min(90, Math.max(2, Math.round(Number(form.get("day")) || 7)));
   await saveBudget(await getDb(), category, cents, kind as Pattern, day);
   done();
 }
@@ -52,8 +53,12 @@ export async function moveCharge(form: FormData) {
   revalidatePath("/activity");
 }
 
+export type NoteState = { saved?: number; note?: string };
+
 /** Your note on how to forecast a category. Ask BudgIT reads it. */
-export async function setNote(form: FormData) {
-  await saveBudgetNote(await getDb(), String(form.get("category") ?? ""), String(form.get("note") ?? ""));
+export async function setNote(_prev: NoteState, form: FormData): Promise<NoteState> {
+  const note = String(form.get("note") ?? "").trim();
+  await saveBudgetNote(await getDb(), String(form.get("category") ?? ""), note);
   revalidatePath("/budget");
+  return { saved: Date.now(), note };
 }

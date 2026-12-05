@@ -819,7 +819,11 @@ a.add-item { color: inherit; text-decoration: none; }
 
 /* Plan */
 .plan-list { list-style: none; margin: 0; padding: 0; }
-.plan-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.plan-list li { padding: 8px 0; border-top: 1px solid var(--border); }
+.plan-item summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; cursor: pointer; list-style: none; }
+.plan-item summary::-webkit-details-marker { display: none; }
+.plan-item[open] summary { margin-bottom: 10px; }
+.plan-item .plan-form { margin-bottom: 8px; }
 .plan-list li:first-child { border-top: 0; }
 .plan-name { flex: 1; min-width: 10rem; }
 .budget-note textarea { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }

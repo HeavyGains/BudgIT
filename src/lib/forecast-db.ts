@@ -153,7 +153,7 @@ export async function loadHome(db: Db, today: string): Promise<Home | null> {
 
   // Category budgets: the part paid from checking comes out of checking; the card part slows the payoff.
   const budgets = (await listBudgets(db)).filter((b) => b.pattern !== "off" && b.useCents > 0);
-  const drips: Drip[] = budgets.map((b) => ({ label: budgetLabel(b.category), monthlyCents: Math.round(b.useCents * b.checkingShare), pattern: b.pattern as Drip["pattern"], day: b.day }));
+  const drips: Drip[] = budgets.map((b) => ({ label: budgetLabel(b.category), monthlyCents: Math.round(b.useCents * b.checkingShare), pattern: b.pattern as Drip["pattern"], day: b.day, last: b.spends.find((s) => !s.bill)?.date ?? null }));
   // The card is for occasional big purchases, so no steady card spending is
   // forecast: only bills charged to it and the payment you plan to make.
   const cardAcct = open.find((a) => a.kind === "credit_card");

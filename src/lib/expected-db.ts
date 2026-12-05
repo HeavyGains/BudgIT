@@ -36,3 +36,13 @@ export async function removeExpected(db: Db, id: number): Promise<string | null>
   await db.delete(expected).where(eq(expected.id, id));
   return null;
 }
+
+/** Saves your changes to an expected item. Returns a problem to show, or null. */
+export async function updateExpected(db: Db, id: number, item: ExpectedInput): Promise<string | null> {
+  const [row] = await db.select({ id: expected.id }).from(expected).where(eq(expected.id, id));
+  if (!row) return "That item is gone. Reload and try again.";
+  const problem = await expectedProblem(db, item);
+  if (problem) return problem;
+  await db.update(expected).set({ ...item, label: item.label.trim().slice(0, 80), note: item.note?.trim().slice(0, 500) || null }).where(eq(expected.id, id));
+  return null;
+}

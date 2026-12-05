@@ -36,8 +36,10 @@ function Prose({ text }: { text: string }) {
   return <div className="ask-prose">{blocks}</div>;
 }
 
-export function AskChat({ initial, spent: spentAtLoad, cap }: { initial: ChatView; spent: string; cap: string }) {
-  const [view, setView] = useState(initial);
+export function AskChat({ initial, spent: spentAtLoad, cap, autoSend }: { initial: ChatView; spent: string; cap: string; autoSend?: string }) {
+  // A request from another screen (like "apply my Fuel note") starts a new chat.
+  const [view, setView] = useState<ChatView>(autoSend ? { chatId: null, turns: [], proposals: [] } : initial);
+  const started = useRef(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,6 +67,14 @@ export function AskChat({ initial, spent: spentAtLoad, cap }: { initial: ChatVie
     setCost(result.costMicros !== undefined ? `This reply cost $${(result.costMicros / 1_000_000).toFixed(result.costMicros < 10_000 ? 4 : 2)}.` : null);
     setSending(null);
   }
+
+  useEffect(() => {
+    if (!autoSend || started.current) return;
+    started.current = true;
+    window.history.replaceState(null, "", "/ask");
+    void send(autoSend);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSend]);
 
   async function pick(ids: number[], choice: "apply" | "dismiss") {
     if (!view.chatId || busy) return;

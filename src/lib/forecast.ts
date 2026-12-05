@@ -23,7 +23,15 @@ export type Repeat = {
  * A category budget drawn down over time: spread over every day, taken
  * in one go each week (day 0 = Sunday) or each month (day of the month).
  */
-export type Drip = { label: string; monthlyCents: number; pattern: "daily" | "weekly" | "monthly"; day?: number | null };
+export type Drip = {
+  label: string;
+  monthlyCents: number;
+  pattern: "daily" | "weekly" | "monthly" | "every";
+  /** Weekday 0-6, day of the month, or for every: the number of days between charges. */
+  day?: number | null;
+  /** every: the last charge, so the next lands that many days after it. */
+  last?: string | null;
+};
 
 export type ForecastEvent = { date: string; label: string; cents: number; lowCents: number; highCents: number; kind: "bill" | "pay" | "budget" };
 
@@ -46,6 +54,13 @@ export const BIG_BILL = 30000;
 /** The dates a weekly or monthly budget is taken on, after today. */
 function dripDates(d: Drip, today: string, end: string): string[] {
   const out: string[] = [];
+  if (d.pattern === "every") {
+    const step = Math.max(1, d.day ?? 7);
+    let date = d.last && d.last <= today ? addDays(d.last, step) : addDays(today, step);
+    while (date <= today) date = addDays(date, step);
+    for (; date <= end; date = addDays(date, step)) out.push(date);
+    return out;
+  }
   for (let date = addDays(today, 1); date <= end; date = addDays(date, 1)) {
     const hit = d.pattern === "weekly" ? new Date(`${date}T12:00:00Z`).getUTCDay() === (d.day ?? 0) : Number(date.slice(8)) === Math.min(d.day ?? 1, lastDay(date));
     if (hit) out.push(date);
@@ -89,7 +104,7 @@ export function forecast(startCents: number, today: string, repeats: Repeat[], d
   const budgetEvents = drips
     .filter((d) => d.pattern !== "daily" && d.monthlyCents > 0)
     .flatMap((d) => {
-      const cents = -Math.round(d.pattern === "weekly" ? (d.monthlyCents * 7) / MONTH_DAYS : d.monthlyCents);
+      const cents = -Math.round(d.pattern === "weekly" ? (d.monthlyCents * 7) / MONTH_DAYS : d.pattern === "every" ? (d.monthlyCents * Math.max(1, d.day ?? 7)) / MONTH_DAYS : d.monthlyCents);
       return dripDates(d, today, end).map((date) => ({ date, label: d.label, cents, lowCents: cents, highCents: cents, kind: "budget" as const }));
     });
   const events: ForecastEvent[] = repeats

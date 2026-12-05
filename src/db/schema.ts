@@ -350,8 +350,8 @@ export const budgets = sqliteTable("budgets", {
   category: text("category").primaryKey(),
   /** Your monthly amount (positive cents), or null for BudgIT's suggestion. */
   monthlyCents: integer("monthly_cents"),
-  /** daily: spread evenly. weekly: on a weekday (day 0 = Sunday). monthly: on a day of the month. off: not forecast. */
-  pattern: text("pattern").$type<"daily" | "weekly" | "monthly" | "off">().notNull().default("daily"),
+  /** daily: spread evenly. weekly: on a weekday (day 0 = Sunday). monthly: on a day of the month. every: every `day` days. off: not forecast. */
+  pattern: text("pattern").$type<"daily" | "weekly" | "monthly" | "every" | "off">().notNull().default("daily"),
   day: integer("day"),
   /** JSON array of transaction ids you left out of the suggestion, like a one-off splurge. */
   excludeTxIds: text("exclude_tx_ids").notNull().default("[]"),

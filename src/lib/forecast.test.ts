@@ -76,6 +76,12 @@ describe("budgets", () => {
     expect(f.events.filter((e) => e.label === "Haircut").map((e) => e.date)).toEqual(["2026-12-31"]);
   });
 
+  it("takes an every-N-days budget counted from the last charge", () => {
+    const f = forecast(0, "2026-12-05", [], [{ label: "Fuel", monthlyCents: 26000, pattern: "every", day: 11, last: "2026-11-30" }], 30);
+    expect(f.events.map((e) => e.date)).toEqual(["2026-12-11", "2026-12-22", "2027-01-02"]);
+    expect(f.events[0].cents).toBe(-Math.round((26000 * 11) / 30.44));
+  });
+
   it("spreads a daily budget without losing cents", () => {
     const f = forecast(0, "2026-12-05", [], [{ label: "Dining", monthlyCents: 10000, pattern: "daily" }], 30);
     expect(f.days[30].cents).toBe(-Math.round((30 * 10000) / 30.44));

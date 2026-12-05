@@ -8,7 +8,7 @@ import { nextDate, whenText } from "@/lib/expected";
 import { listExpected } from "@/lib/expected-db";
 import { formatCents } from "@/lib/money";
 import { removeItem } from "./actions";
-import { AddItem } from "./AddItem";
+import { ItemForm } from "./ItemForm";
 
 export const metadata: Metadata = { title: "Plan" };
 export const dynamic = "force-dynamic";
@@ -34,6 +34,8 @@ export default async function PlanPage() {
             <ul className="plan-list">
               {rows.map((e) => (
                 <li key={e.id}>
+                  <details className="plan-item">
+                    <summary>
                   <span className="plan-name">
                     {e.label}
                     <span className="muted">
@@ -44,10 +46,13 @@ export default async function PlanPage() {
                     </span>
                   </span>
                   <span className="amount">{formatCents(-e.amountCents)}</span>
-                  <form action={removeItem}>
-                    <input type="hidden" name="id" value={e.id} />
-                    <button className="button button--quiet">Remove</button>
-                  </form>
+                    </summary>
+                    <ItemForm categories={options} item={e} />
+                    <form action={removeItem}>
+                      <input type="hidden" name="id" value={e.id} />
+                      <button className="button button--danger">Remove</button>
+                    </form>
+                  </details>
                 </li>
               ))}
             </ul>
@@ -60,7 +65,7 @@ export default async function PlanPage() {
       </section>
       <section className="card">
         <h2>Add one</h2>
-        <AddItem categories={options} />
+        <ItemForm categories={options} />
       </section>
     </Screen>
   );

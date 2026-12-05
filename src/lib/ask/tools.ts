@@ -17,7 +17,7 @@ type Db = Awaited<ReturnType<typeof getDb>>;
 type Tool = Anthropic.Beta.BetaTool;
 
 const dollars = (cents: number) => Math.round(cents) / 100;
-const PATTERNS = ["daily", "weekly", "monthly", "off"] as const;
+const PATTERNS = ["daily", "weekly", "monthly", "every", "off"] as const;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 const why = { type: "string", description: "One or two sentences for Jason on why, with the numbers behind it." };
@@ -103,14 +103,14 @@ export const TOOLS: Tool[] = [
   {
     name: "propose_set_budget",
     description:
-      "Propose a spending category's everyday budget: the monthly amount (not counting its tracked bills, which are forecast on their own) and when it comes out of checking. pattern daily = spread over each day; weekly = once a week on day 0-6 (0 = Sunday); monthly = once a month on day 1-31; off = not forecast. monthly_amount null goes back to BudgIT's suggestion (the last 90 days' average). For money moved out of checking to cash or savings use category \"Cash and transfers out\".",
+      "Propose a spending category's everyday budget: the monthly amount (not counting its tracked bills, which are forecast on their own) and when it comes out of checking. pattern daily = spread over each day; weekly = once a week on day 0-6 (0 = Sunday); monthly = once a month on day 1-31; every = one charge every `day` days (2-90), counted from the last charge, for things like fill-ups every 11 days; off = not forecast. monthly_amount null goes back to BudgIT's suggestion (the last 90 days' average). For money moved out of checking to cash or savings use category \"Cash and transfers out\".",
     input_schema: {
       type: "object",
       properties: {
         category: { type: "string" },
         monthly_amount: { type: ["number", "null"], description: "Dollars a month, or null for BudgIT's suggestion." },
         pattern: { type: "string", enum: [...PATTERNS] },
-        day: { type: ["integer", "null"], description: "Weekday 0-6 for weekly, day of month 1-31 for monthly, else null." },
+        day: { type: ["integer", "null"], description: "Weekday 0-6 for weekly, day of month 1-31 for monthly, days apart 2-90 for every, else null." },
         why,
       },
       required: ["category", "monthly_amount", "pattern", "day", "why"],
@@ -348,6 +348,7 @@ function patternText(pattern: string, day: number | null): string {
   if (pattern === "off") return "not forecast";
   if (pattern === "weekly") return `every ${WEEKDAYS[day ?? 0]}`;
   if (pattern === "monthly") return `on day ${day ?? 1} each month`;
+  if (pattern === "every") return `every ${day ?? 7} days`;
   return "spread over each day";
 }
 
@@ -399,6 +400,10 @@ async function check(db: Db, name: string, input: Input): Promise<ProposalInput 
       if (pattern === "monthly") {
         day = int(input.day);
         if (day === null || day < 1 || day > 31) return "For monthly, day must be 1 to 31.";
+      }
+      if (pattern === "every") {
+        day = int(input.day);
+        if (day === null || day < 2 || day > 90) return "For every, day must be the days between charges, 2 to 90.";
       }
       const amountText = cents === null ? "BudgIT's suggestion" : `$${(cents / 100).toFixed(2)} a month`;
       return { kind: "set_budget", payload: { category: key, cents, pattern, day }, summary: `${budgetLabel(key || null)}: ${amountText}, ${patternText(pattern, day)}` };

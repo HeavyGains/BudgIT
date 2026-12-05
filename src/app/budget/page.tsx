@@ -9,7 +9,8 @@ import { budgetLabel, budgetNotes, listBudgets, TRANSFERS, type Budget } from "@
 import { listCategories, listGroups } from "@/lib/categories-db";
 import { formatCents } from "@/lib/money";
 import { refreshVendors } from "@/lib/vendors-db";
-import { flipExclude, moveCharge, setBudget, setNote } from "./actions";
+import { flipExclude, moveCharge, setBudget } from "./actions";
+import { BudgetNote } from "./BudgetNote";
 import { MoveCloser } from "./MoveCloser";
 
 export const metadata: Metadata = { title: "Budget" };
@@ -24,6 +25,7 @@ function patternText(b: Budget): string {
   if (b.pattern === "off") return "Not forecast";
   if (b.pattern === "weekly") return `Every ${WEEKDAYS[b.day ?? 0]}`;
   if (b.pattern === "monthly") return `Monthly on day ${b.day ?? 1}`;
+  if (b.pattern === "every") return `Every ${b.day ?? 7} days`;
   return "Spread over each day";
 }
 
@@ -137,12 +139,13 @@ export default async function BudgetPage() {
                         </option>
                       ))}
                       <option value="monthly">Once a month</option>
+                      <option value="every">Every few days</option>
                       <option value="off">Don&apos;t forecast</option>
                     </select>
                   </label>
                   <label>
-                    Day of month
-                    <input name="day" type="number" min={1} max={31} defaultValue={b.day ?? 1} />
+                    Day of month, or days apart
+                    <input name="day" type="number" min={1} max={90} defaultValue={b.day ?? 1} />
                   </label>
                   <div className="budget-buttons">
                     <button className="button button--primary">Save</button>
@@ -154,14 +157,7 @@ export default async function BudgetPage() {
                   </div>
                 </form>
 
-                <form action={setNote} className="form budget-note">
-                  <input type="hidden" name="category" value={key} />
-                  <label>
-                    Note for Ask BudgIT
-                    <textarea name="note" rows={2} maxLength={1000} defaultValue={notes.get(key) ?? ""} placeholder="Like: estimate forecasted amount and frequency from past transactions" />
-                  </label>
-                  <button className="button">Save note</button>
-                </form>
+                <BudgetNote category={key} label={budgetLabel(b.category)} note={notes.get(key) ?? ""} />
 
                 <p className="muted">
                   BudgIT suggests {formatCents(b.monthlyCents)} a month from {counted.length - [...b.exclude].filter((id) => counted.some((s) => s.txId === id)).length} of{" "}
