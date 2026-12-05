@@ -7,6 +7,7 @@ import { formatCents } from "@/lib/money";
 import { refreshBills } from "@/lib/bills-db";
 import { refreshVendors } from "@/lib/vendors-db";
 import { BIG_BILL } from "@/lib/forecast";
+import { BalanceChart } from "./BalanceChart";
 import { CashflowChart, type ChartItem, type ChartPoint } from "./CashflowChart";
 import { addMonths } from "@/lib/recurrence";
 
@@ -134,7 +135,7 @@ export default async function HomePage() {
           </section>
 
           {card && (
-            <section className="card" aria-labelledby="card-title">
+            <section className="card bal-section" aria-labelledby="card-title">
               <h2 id="card-title">{card.name}</h2>
               <p className="payoff-owed">
                 <span className="amount amount--out">{formatCents(card.cents)}</span> <span className="muted">owed as of {shortDate(card.asOf, today)}</span>
@@ -148,6 +149,26 @@ export default async function HomePage() {
                   : "Not paid off at your current pace"}
                 : about {formatCents(card.payoff.paidMonthlyCents)} a month in payments, {formatCents(card.payoff.spentMonthlyCents)} a month of new card charges.
               </p>
+              <BalanceChart
+                points={card.points}
+                label="owed"
+                projection={card.payoff.date ? `At your pace, paid off around ${shortDate(card.payoff.date, today)}.` : "At your pace the balance keeps growing."}
+              />
+            </section>
+          )}
+
+          {home.savings && (
+            <section className="card bal-section" aria-labelledby="savings-title">
+              <h2 id="savings-title">{home.savings.name}</h2>
+              <p className="payoff-owed">
+                <span className="amount">{formatCents(home.savings.cents)}</span>{" "}
+                <span className="muted">
+                  {home.savings.monthlyCents === null
+                    ? "not enough history yet to show a pace"
+                    : `${home.savings.monthlyCents >= 0 ? "growing" : "shrinking"} about ${formatCents(Math.abs(home.savings.monthlyCents))} a month lately`}
+                </span>
+              </p>
+              <BalanceChart points={home.savings.points} label="balance" projection="Where it heads in six months at your recent pace." />
             </section>
           )}
 

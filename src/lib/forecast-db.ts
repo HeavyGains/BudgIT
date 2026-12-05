@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { accounts, balances, transactions } from "@/db/schema";
+import { balanceSeries, monthlyPace, type BalancePoint, type BalanceRow } from "./balance-history";
 import { billView, isTracked } from "./bills";
 import { budgetLabel, listBudgets } from "./budgets-db";
 import { dataEnd, listBills } from "./bills-db";
@@ -27,8 +28,25 @@ export type Home = {
   past: PastDay[];
   /** Bills charged to the card in the forecast window: they don't move checking. */
   cardBills: CardBill[];
-  card: { name: string; cents: number; asOf: string; highCents: number; payoff: Payoff; dueDay: number | null } | null;
+  card: { name: string; cents: number; asOf: string; highCents: number; payoff: Payoff; dueDay: number | null; points: BalancePoint[] } | null;
+  /** Savings balance over time, with where it heads at the recent pace. */
+  savings: { name: string; cents: number; monthlyCents: number | null; points: BalancePoint[] } | null;
 };
+
+/** Every row of one account with its running balance, sign flipped for a card so owed is positive. */
+async function accountRows(db: Db, accountId: number, owed: boolean): Promise<BalanceRow[]> {
+  const rows = await db
+    .select({ date: transactions.postedOn, balance: transactions.balanceCents, cents: transactions.amountCents, vendor: transactions.vendor, description: transactions.description })
+    .from(transactions)
+    .where(eq(transactions.accountId, accountId))
+    .orderBy(transactions.postedOn, transactions.id);
+  const s = owed ? -1 : 1;
+  return rows.map((r) => ({ date: r.date, balanceCents: s * r.balance, amountCents: s * r.cents, label: r.vendor ?? r.description }));
+}
+
+async function snapshots(db: Db, accountId: number) {
+  return (await db.select({ date: balances.asOf, cents: balances.balanceCents }).from(balances).where(eq(balances.accountId, accountId)).orderBy(balances.asOf, balances.id));
+}
 
 const notTransfer = sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`;
 
@@ -136,8 +154,24 @@ export async function loadHome(db: Db, today: string): Promise<Home | null> {
         .where(and(eq(transactions.accountId, checkingAcct.id), eq(transactions.flowNote, "Card payment"), gte(transactions.postedOn, addDays(end, -90))));
       const billMonthly = onCard.reduce((t, b) => t + monthlyCents(b.userCents ?? b.typicalCents, billView(b, today).cadence), 0);
       const paidMonthly = Math.round((Number(paid.c) * 30.44) / 90);
-      card = { name: cardAcct.name, cents: now.balanceCents, asOf: now.asOf, highCents, dueDay: cardAcct.dueDay, payoff: payoff(now.balanceCents, paidMonthly, Math.round(billMonthly + budgetOnCard), today) };
+      const pace = payoff(now.balanceCents, paidMonthly, Math.round(billMonthly + budgetOnCard), today);
+      const points = balanceSeries(await accountRows(db, cardAcct.id, true), today, {
+        // Card files carry no running balance BudgIT can trust, so work it out from the latest saved one.
+        anchor: { date: now.asOf, cents: now.balanceCents },
+        monthlyChangeCents: pace.spentMonthlyCents - pace.paidMonthlyCents,
+        horizon: 365,
+        floor: 0,
+      });
+      card = { name: cardAcct.name, cents: now.balanceCents, asOf: now.asOf, highCents, dueDay: cardAcct.dueDay, payoff: pace, points };
     }
   }
-  return { checking: { name: checkingAcct.name, cents: bal.balanceCents, asOf: bal.asOf }, forecast: f, past, safe, budgetMonthlyCents: drips.reduce((t, d) => t + d.monthlyCents, 0), cardBills, card };
+  const savingsAcct = open.find((a) => a.kind === "savings");
+  let savings: Home["savings"] = null;
+  if (savingsAcct) {
+    const rows = await accountRows(db, savingsAcct.id, false);
+    const monthlyCents = monthlyPace(rows, today);
+    const points = balanceSeries(rows, today, { snapshots: await snapshots(db, savingsAcct.id), monthlyChangeCents: monthlyCents, horizon: 180, floor: 0 });
+    if (points.length) savings = { name: savingsAcct.name, cents: points.filter((p) => !p.future).at(-1)!.cents, monthlyCents, points };
+  }
+  return { checking: { name: checkingAcct.name, cents: bal.balanceCents, asOf: bal.asOf }, forecast: f, past, safe, budgetMonthlyCents: drips.reduce((t, d) => t + d.monthlyCents, 0), cardBills, card, savings };
 }
