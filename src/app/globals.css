@@ -905,3 +905,29 @@ a.add-item { color: inherit; text-decoration: none; }
 .insight-x:hover { background: var(--surface-2); color: var(--text); }
 .insight-more { margin-top: 6px; }
 .insight-more summary { cursor: pointer; color: var(--text-muted); font-size: 0.8125rem; padding: 2px 0 6px; }
+
+/* Budget page: this month's pace and biggest movers */
+.trend-pace p { margin: 0; }
+.trend-label { font-size: 0.875rem; }
+.trend-big { font-size: clamp(2rem, 9vw, 2.5rem); font-weight: 600; line-height: 1.1; margin: 2px 0 !important; }
+.trend-meter { position: relative; height: 16px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); margin: 14px 0 8px; }
+.trend-fill { position: absolute; inset: 0 auto 0 0; border-radius: 8px; background: var(--positive); transition: width 0.6s ease; }
+.trend-fill--warn { background: var(--warning); }
+.trend-mark { position: absolute; top: -6px; bottom: -6px; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--text); }
+.trend-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 0.9375rem; }
+.trend-up { color: var(--negative); font-weight: 600; }
+.trend-down { color: var(--positive); font-weight: 600; }
+.trend-movers > p { margin: 0 0 6px; }
+.trend-list { list-style: none; margin: 0; padding: 0; }
+.trend-list li + li { border-top: 1px solid var(--border); }
+.trend-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 0; color: inherit; text-decoration: none; }
+.trend-name { font-weight: 600; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trend-diff { font-family: var(--font-num); font-size: 1rem; white-space: nowrap; }
+.trend-bars { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; height: 10px; }
+.trend-half { display: flex; }
+.trend-half--l { justify-content: flex-end; border-right: 2px solid var(--text-muted); }
+.trend-half i { display: block; height: 10px; }
+.trend-half--l i { background: var(--positive); border-radius: 5px 0 0 5px; }
+.trend-half--r i { background: var(--negative); border-radius: 0 5px 5px 0; }
+.trend-sub { grid-column: 1 / -1; font-size: 0.875rem; }
+@media (prefers-reduced-motion: reduce) { .trend-fill { transition: none; } }
