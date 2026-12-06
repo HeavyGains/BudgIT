@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { BIG_BILL } from "@/lib/forecast";
 import { formatCents } from "@/lib/money";
 
@@ -42,13 +42,18 @@ const KIND_LABEL: Record<ChartItem["kind"], string> = {
 /**
  * Checking's balance: the last month as it happened, then the forecast
  * with its likely range. Paychecks, big bills, card due dates and budget
- * days are marked. Hover, tap or use the arrow keys to see a day.
+ * days are marked. Hovering previews a day in a small floating box; clicking
+ * or tapping a day slides its full list open below the chart, pushing the
+ * panels underneath down. Click the same day again (or Close) to fold it.
  */
 export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: ChartPoint[]; bufferCents: number; dailyBudgets: { label: string; cents: number }[] }) {
   const todayIndex = Math.max(0, points.findIndex((p) => p.future));
-  const [sel, setSel] = useState(todayIndex);
-  // The day's box floats over the chart while you point at it, so the page never changes length.
-  const [active, setActive] = useState(false);
+  // Day under the mouse (floating preview), and the day opened below the chart.
+  const [hover, setHover] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  // Remember the last opened day so the panel keeps its content while it folds away.
+  const [shown, setShown] = useState(todayIndex);
+  const sel = hover ?? open ?? todayIndex;
   // The axis runs in whole $1,000 steps (wider steps if the range is huge).
   const top = Math.ceil(Math.max(...points.map((p) => p.highCents), bufferCents) / THOUSAND) * THOUSAND;
   const bottom = Math.floor(Math.min(...points.map((p) => p.lowCents), bufferCents, 0) / THOUSAND) * THOUSAND;
@@ -65,21 +70,50 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
   // Weeks start on Sunday.
   const weeks = points.flatMap((p, i) => (new Date(`${p.date}T12:00:00Z`).getUTCDay() === 0 ? [{ i, label: String(Number(p.date.slice(8))) }] : []));
   const base = H - PAD.b;
+  // Highest and lowest expected balance ahead, labeled on the line.
+  const extremes = ahead.length > 1
+    ? (() => {
+        let hi = todayIndex, lo = todayIndex;
+        ahead.forEach((a, k) => {
+          if (a.cents > points[hi].cents) hi = todayIndex + k;
+          if (a.cents < points[lo].cents) lo = todayIndex + k;
+        });
+        return hi === lo ? [] : [{ i: hi, cls: "cf-hi", above: true }, { i: lo, cls: "cf-lo", above: false }];
+      })()
+    : [];
   const p = points[sel];
-  const moved = p.items.reduce((t, it) => t + (it.kind === "posted" ? (it.cents ?? 0) : 0), 0);
+  const clamp = (i: number) => Math.min(points.length - 1, Math.max(0, i));
 
-  function pick(e: PointerEvent<SVGSVGElement>) {
-    setActive(true);
+  function indexAt(e: { clientX: number; currentTarget: Element }) {
     const box = e.currentTarget.getBoundingClientRect();
     const at = ((e.clientX - box.left) / box.width) * W;
-    setSel(Math.min(points.length - 1, Math.max(0, Math.round(((at - PAD.l) / (W - PAD.l - PAD.r)) * (points.length - 1)))));
+    return clamp(Math.round(((at - PAD.l) / (W - PAD.l - PAD.r)) * (points.length - 1)));
+  }
+  function openDay(i: number | null) {
+    setOpen(i);
+    if (i !== null) setShown(i);
+  }
+  function move(e: PointerEvent<SVGSVGElement>) {
+    if (e.pointerType === "mouse") setHover(indexAt(e));
+    // Dragging a finger along the chart walks the open list day by day.
+    else if (e.buttons && open !== null) openDay(indexAt(e));
+  }
+  function click(e: MouseEvent<SVGSVGElement>) {
+    const i = indexAt(e);
+    setHover(null);
+    openDay(open === i ? null : i);
   }
   function key(e: KeyboardEvent<SVGSVGElement>) {
+    if (e.key === "Escape") return openDay(null);
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      return openDay(open === null ? todayIndex : null);
+    }
     const step = { ArrowLeft: -1, ArrowRight: 1, Home: -points.length, End: points.length }[e.key];
     if (!step) return;
     e.preventDefault();
-    setActive(true);
-    setSel((s) => Math.min(points.length - 1, Math.max(0, s + step)));
+    setHover(null);
+    openDay(clamp((open ?? todayIndex) + step));
   }
 
   return (
@@ -94,11 +128,11 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
         aria-valuemax={points.length - 1}
         aria-valuenow={sel}
         aria-valuetext={`${day(p.date, { weekday: "short", month: "short", day: "numeric" })}: ${formatCents(p.cents)}`}
-        onPointerMove={pick}
-        onPointerDown={pick}
-        onPointerLeave={(e) => e.pointerType === "mouse" && setActive(false)}
+        aria-controls="cf-open"
+        onPointerMove={move}
+        onPointerLeave={() => setHover(null)}
+        onClick={click}
         onKeyDown={key}
-        onBlur={() => setActive(false)}
       >
         {points.map((_, i) => (
           <line key={`d${i}`} className="cf-tick" x1={x(i)} x2={x(i)} y1={base} y2={base + 3} />
@@ -148,40 +182,35 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
         <text className="cf-label" x={PAD.l + 4} y={y(bufferCents) - 4}>
           Buffer {short(bufferCents)}
         </text>
+        {extremes.map((m) => {
+          const cx = x(m.i);
+          const cy = y(points[m.i].cents);
+          const anchor = cx > W - 110 ? "end" : cx < PAD.l + 110 ? "start" : "middle";
+          return (
+            <g key={m.cls} className={m.cls}>
+              <circle className="cf-ext-dot" cx={cx} cy={cy} r={4} />
+              <text className="cf-ext" x={cx} y={m.above ? Math.max(PAD.t + 10, cy - 9) : Math.min(base - 4, cy + 17)} textAnchor={anchor}>
+                {m.above ? "High" : "Low"} {short(points[m.i].cents)} · {day(points[m.i].date, { month: "numeric", day: "numeric" })}
+              </text>
+            </g>
+          );
+        })}
         <line className="cf-sel" x1={x(sel)} x2={x(sel)} y1={PAD.t} y2={H - PAD.b} />
         <circle className="cf-sel-dot" cx={x(sel)} cy={y(p.cents)} r={5} />
       </svg>
-      <div className={`cf-day ${x(sel) > W / 2 ? "cf-day--left" : "cf-day--right"}${active ? "" : " cf-day--idle"}`} aria-live="polite">
-        <div className="cf-day-head">
-          <strong>{day(p.date, { weekday: "short", month: "short", day: "numeric" })}</strong>
-          <span className="muted">{p.future ? (sel === todayIndex ? "Today" : "Forecast") : "What happened"}</span>
-          <span className="amount">{formatCents(p.cents)}</span>
+      {hover !== null && hover !== open && (
+        <div className={`cf-day cf-day--float ${x(hover) > W / 2 ? "cf-day--left" : "cf-day--right"}`} aria-hidden="true">
+          <DayDetails p={points[hover]} isToday={hover === todayIndex} afterToday={hover > todayIndex} dailyBudgets={dailyBudgets} />
+          <p className="muted cf-hint">Click to open the full list below</p>
         </div>
-        {p.future && p.highCents !== p.lowCents && (
-          <p className="muted">
-            Likely {formatCents(p.lowCents)} to {formatCents(p.highCents)}
-          </p>
-        )}
-        {p.items.length ? (
-          <ul className="cf-items">
-            {p.items.map((it, i) => (
-              <li key={i}>
-                <span>{it.label}</span>
-                <span className="muted">{KIND_LABEL[it.kind]}</span>
-                {it.cents === null ? <span /> : <span className={`amount ${it.cents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(it.cents)}</span>}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">{p.future ? "No bills or paychecks." : "Nothing posted."}</p>
-        )}
-        {p.future && sel > todayIndex && dailyBudgets.length > 0 && (
-          <p className="muted">
-            Plus everyday budgets: <span className="amount amount--out">{formatCents(dailyBudgets.reduce((t, d) => t + d.cents, 0))}</span> a day
-          </p>
-        )}
-        {!p.future && p.items.length > 1 && <p className="muted">Checking moved {formatCents(moved)} this day.</p>}
+      )}
       </div>
+      <div id="cf-open" className={`cf-open${open !== null ? " cf-open--on" : ""}`} aria-live="polite" inert={open === null}>
+        <div className="cf-open-inner">
+          <div className="cf-day cf-day--open">
+            <DayDetails p={points[shown]} isToday={shown === todayIndex} afterToday={shown > todayIndex} dailyBudgets={dailyBudgets} onClose={() => openDay(null)} />
+          </div>
+        </div>
       </div>
       <ul className="cf-key muted" aria-hidden="true">
         <li><i className="cf-dot--pay" /> Paycheck</li>
@@ -192,5 +221,47 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
       </ul>
 
     </figure>
+  );
+}
+
+function DayDetails({ p, isToday, afterToday, dailyBudgets, onClose }: { p: ChartPoint; isToday: boolean; afterToday: boolean; dailyBudgets: { label: string; cents: number }[]; onClose?: () => void }) {
+  const moved = p.items.reduce((t, it) => t + (it.kind === "posted" ? (it.cents ?? 0) : 0), 0);
+  return (
+    <>
+      <div className="cf-day-head">
+        <strong>{day(p.date, { weekday: "short", month: "short", day: "numeric" })}</strong>
+        <span className="muted">{p.future ? (isToday ? "Today" : "Forecast") : "What happened"}</span>
+        <span className="amount">{formatCents(p.cents)}</span>
+        {onClose && (
+          <button type="button" className="cf-close" onClick={onClose} aria-label="Close day list">
+            ×
+          </button>
+        )}
+      </div>
+      {p.future && p.highCents !== p.lowCents && (
+        <p className="muted">
+          Likely {formatCents(p.lowCents)} to {formatCents(p.highCents)}
+        </p>
+      )}
+      {p.items.length ? (
+        <ul className="cf-items">
+          {p.items.map((it, i) => (
+            <li key={i}>
+              <span title={it.label}>{it.label}</span>
+              <span className="muted">{KIND_LABEL[it.kind]}</span>
+              {it.cents === null ? <span /> : <span className={`amount ${it.cents < 0 ? "amount--out" : "amount--in"}`}>{formatCents(it.cents)}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">{p.future ? "No bills or paychecks." : "Nothing posted."}</p>
+      )}
+      {p.future && afterToday && dailyBudgets.length > 0 && (
+        <p className="muted">
+          Plus everyday budgets: <span className="amount amount--out">{formatCents(dailyBudgets.reduce((t, d) => t + d.cents, 0))}</span> a day
+        </p>
+      )}
+      {!p.future && p.items.length > 1 && <p className="muted">Checking moved {formatCents(moved)} this day.</p>}
+    </>
   );
 }
