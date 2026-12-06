@@ -46,22 +46,22 @@ function idList(text: string): number[] {
   }
 }
 
-/** Spending pieces from the last BUDGET_DAYS days: split rows by their pieces, bills marked. */
-async function spends(db: Db, end: string): Promise<Spend[]> {
+/** Spending pieces from the last `days` days: split rows by their pieces, bills marked. */
+export async function spends(db: Db, end: string, days = BUDGET_DAYS): Promise<Spend[]> {
   const [accts, bills, { spending }] = await Promise.all([db.select().from(accounts), listBills(db), categoryLists(db)]);
   const kind = new Map(accts.map((a) => [a.id, a.kind === "checking" ? "checking" : a.kind === "credit_card" ? "card" : "other"] as const));
   const billTx = new Set(bills.filter(isTracked).flatMap((b) => idList(b.txIds)));
   const rows = await db
     .select({ id: transactions.id, date: transactions.postedOn, cents: transactions.amountCents, vendor: transactions.vendor, category: transactions.category, accountId: transactions.accountId })
     .from(transactions)
-    .where(and(sql`${transactions.amountCents} < 0`, gte(transactions.postedOn, addDays(end, -BUDGET_DAYS)), sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`));
+    .where(and(sql`${transactions.amountCents} < 0`, gte(transactions.postedOn, addDays(end, -days)), sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`));
   const moved = await db
     .select({ id: transactions.id, date: transactions.postedOn, cents: transactions.amountCents, vendor: transactions.vendor, note: transactions.flowNote, accountId: transactions.accountId })
     .from(transactions)
     .where(
       and(
         sql`${transactions.amountCents} < 0`,
-        gte(transactions.postedOn, addDays(end, -BUDGET_DAYS)),
+        gte(transactions.postedOn, addDays(end, -days)),
         eq(transactions.flow, "transfer"),
         sql`coalesce(${transactions.flowNote}, '') <> 'Card payment' and coalesce(${transactions.flowNote}, '') not like 'Pass-through%'`,
       ),

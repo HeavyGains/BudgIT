@@ -4,6 +4,8 @@ import { localToday, shortDate } from "@/lib/bills";
 import { loadHome } from "@/lib/forecast-db";
 import { formatCents } from "@/lib/money";
 import { refreshBills } from "@/lib/bills-db";
+import { loadInsights } from "@/lib/insights-db";
+import { Insights } from "./Insights";
 import { refreshVendors } from "@/lib/vendors-db";
 import { setCardPlan } from "./actions";
 import { BalanceChart } from "./BalanceChart";
@@ -17,7 +19,7 @@ export default async function HomePage() {
   await refreshVendors(db);
   await refreshBills(db);
   const today = localToday();
-  const home = await loadHome(db, today);
+  const [home, insights] = await Promise.all([loadHome(db, today), loadInsights(db)]);
 
   if (!home) {
     return (
@@ -81,6 +83,7 @@ export default async function HomePage() {
         </section>
 
         <div className="home-side">
+          <Insights items={insights} />
           {!card && (
             <section className="card safe-card" aria-labelledby="safe-title">
               <h2 id="safe-title">Safe to pay today</h2>
