@@ -859,7 +859,7 @@ a.add-item { color: inherit; text-decoration: none; }
 .cf-stats .muted { font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cf-stats .amount { font-size: 1.25rem; font-weight: 600; white-space: nowrap; }
 .cf-stats .amount--safe { color: var(--primary); }
-.amount--warn { color: var(--warning); }
+.cf-stats .amount--low { color: var(--warning); }
 .cf-ranges { display: flex; gap: 8px; margin: 0 0 10px; }
 .cf-range { flex: 1; min-height: 36px; border-radius: 18px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 0.875rem var(--font-sans); cursor: pointer; }
 .cf-range[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }

@@ -168,7 +168,7 @@ export function CashflowChart({ points, bufferCents, dailyBudgets, safeCents, sa
         </p>
         <p>
           <span className="muted">Lowest ahead</span>
-          <span className={`amount${points[lowest].cents < bufferCents ? " amount--warn" : ""}`}>{short(points[lowest].cents)}</span>
+          <span className="amount amount--low">{short(points[lowest].cents)}</span>
           <span className="muted">{day(points[lowest].date, { month: "short", day: "numeric" })}</span>
         </p>
         <p>
