@@ -3,6 +3,7 @@ import { categoryHref } from "@/lib/activity-filter";
 import { formatCents } from "@/lib/money";
 import type { GroupBar } from "@/lib/trends";
 import type { BudgetTrends as Trends } from "@/lib/trends-db";
+import { MonthsCard } from "./MonthsCard";
 import { TrendSwitch } from "./TrendSwitch";
 
 const pct = (part: number, whole: number) => `${Math.max(0, Math.min(100, whole > 0 ? (part / whole) * 100 : 0)).toFixed(1)}%`;
@@ -92,8 +93,9 @@ export function BudgetTrends({ trends, budgetCents, groups, view }: { trends: Tr
       <TrendSwitch
         initial={view}
         views={[
-          { key: "movers", label: "Biggest changes", body: moversCard },
-          { key: "groups", label: "Groups vs budget", body: <GroupsCard groups={groups} months={pace.months} /> },
+          { key: "movers", label: "Changes", body: moversCard },
+          { key: "groups", label: "Groups", body: <GroupsCard groups={groups} months={pace.months} /> },
+          { key: "months", label: "Over time", body: <MonthsCard months={trends.months} /> },
         ]}
       />
     </>
