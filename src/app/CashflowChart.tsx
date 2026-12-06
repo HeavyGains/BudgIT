@@ -185,11 +185,12 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
         {extremes.map((m) => {
           const cx = x(m.i);
           const cy = y(points[m.i].cents);
-          const anchor = cx > W - 110 ? "end" : cx < PAD.l + 110 ? "start" : "middle";
+          // Labels grow on phones, so keep them inside the chart by anchoring toward the middle.
+          const anchor = cx > W * 0.62 ? "end" : cx < W * 0.38 ? "start" : "middle";
           return (
             <g key={m.cls} className={m.cls}>
               <circle className="cf-ext-dot" cx={cx} cy={cy} r={4} />
-              <text className="cf-ext" x={cx} y={m.above ? Math.max(PAD.t + 10, cy - 9) : Math.min(base - 4, cy + 17)} textAnchor={anchor}>
+              <text className="cf-ext" x={cx} y={m.above ? Math.max(PAD.t + 26, cy - 8) : Math.min(base - 30, cy + 8)} dominantBaseline={m.above ? "auto" : "hanging"} textAnchor={anchor}>
                 {m.above ? "High" : "Low"} {short(points[m.i].cents)} · {day(points[m.i].date, { month: "numeric", day: "numeric" })}
               </text>
             </g>
