@@ -181,7 +181,7 @@ function BillCard({ item: { row, view }, today, charges }: { item: Item; today: 
     ? `was due ${shortDate(view.due, today)}, not imported yet`
     : `due ${shortDate(view.due, today)}, ${relDays(view.inDays)}`;
   return (
-    <li className="card bill">
+    <li className="card bill" id={`bill-${row.id}`}>
       <div className="bill-head">
         <div>
           <h3>
