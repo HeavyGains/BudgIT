@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { BIG_BILL } from "@/lib/forecast";
 import { formatCents } from "@/lib/money";
+import { useChartWidth } from "@/lib/use-chart-width";
 
 export type ChartItem = {
   label: string;
@@ -21,9 +22,8 @@ export type ChartPoint = {
   items: ChartItem[];
 };
 
-const W = 960;
-const H = 300;
-const PAD = { l: 56, r: 8, t: 22, b: 36 };
+const PAD_WIDE = { l: 56, r: 8, t: 22, b: 36 };
+const PAD_PHONE = { l: 46, r: 6, t: 22, b: 34 };
 const THOUSAND = 100000;
 
 const short = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
@@ -47,17 +47,22 @@ const KIND_LABEL: Record<ChartItem["kind"], string> = {
  * panels underneath down. Click the same day again (or Close) to fold it.
  */
 export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: ChartPoint[]; bufferCents: number; dailyBudgets: { label: string; cents: number }[] }) {
+  const { ref, W, phone } = useChartWidth();
+  const H = phone ? 250 : 300;
+  const PAD = phone ? PAD_PHONE : PAD_WIDE;
   const todayIndex = Math.max(0, points.findIndex((p) => p.future));
   // Day under the mouse (floating preview), and the day opened below the chart.
   const [hover, setHover] = useState<number | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   // Remember the last opened day so the panel keeps its content while it folds away.
   const [shown, setShown] = useState(todayIndex);
+  const swap = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (swap.current) clearTimeout(swap.current); }, []);
   const sel = hover ?? open ?? todayIndex;
   // The axis runs in whole $1,000 steps (wider steps if the range is huge).
   const top = Math.ceil(Math.max(...points.map((p) => p.highCents), bufferCents) / THOUSAND) * THOUSAND;
   const bottom = Math.floor(Math.min(...points.map((p) => p.lowCents), bufferCents, 0) / THOUSAND) * THOUSAND;
-  const step = [1, 2, 5, 10, 20, 50].map((n) => n * THOUSAND).find((s) => (top - bottom) / s <= 16) ?? 100 * THOUSAND;
+  const step = [1, 2, 5, 10, 20, 50].map((n) => n * THOUSAND).find((s) => (top - bottom) / s <= (phone ? 6 : 16)) ?? 100 * THOUSAND;
   const ticks = Array.from({ length: Math.floor((top - bottom) / step) + 1 }, (_, i) => bottom + i * step);
   const span = top - bottom || 1;
   const x = (i: number) => PAD.l + (i / (points.length - 1)) * (W - PAD.l - PAD.r);
@@ -69,6 +74,8 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
   const months = points.flatMap((p, i) => (p.date.endsWith("-01") ? [{ i, label: day(p.date, { month: "short" }) }] : []));
   // Weeks start on Sunday.
   const weeks = points.flatMap((p, i) => (new Date(`${p.date}T12:00:00Z`).getUTCDay() === 0 ? [{ i, label: String(Number(p.date.slice(8))) }] : []));
+  // On a phone the Sunday numbers crowd together, so only every other one is labeled.
+  const weekEvery = ((W - PAD.l - PAD.r) / Math.max(1, points.length - 1)) * 7 < 24 ? 2 : 1;
   const base = H - PAD.b;
   // Highest and lowest expected balance ahead, labeled on the line.
   const extremes = ahead.length > 1
@@ -90,8 +97,14 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
     return clamp(Math.round(((at - PAD.l) / (W - PAD.l - PAD.r)) * (points.length - 1)));
   }
   function openDay(i: number | null) {
+    const wasOpen = open !== null;
     setOpen(i);
-    if (i !== null) setShown(i);
+    if (i === null) return;
+    // Switching days while the list is open waits a moment and then fades the
+    // new day in, so dragging across days doesn't flicker the list.
+    if (swap.current) clearTimeout(swap.current);
+    if (wasOpen) swap.current = setTimeout(() => setShown(i), 220);
+    else setShown(i);
   }
   function move(e: PointerEvent<SVGSVGElement>) {
     if (e.pointerType === "mouse") setHover(indexAt(e));
@@ -118,7 +131,7 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
 
   return (
     <figure className="cashflow">
-      <div className="cf-plot">
+      <div className="cf-plot" ref={ref}>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="slider"
@@ -134,15 +147,17 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
         onClick={click}
         onKeyDown={key}
       >
-        {points.map((_, i) => (
+        {!phone && points.map((_, i) => (
           <line key={`d${i}`} className="cf-tick" x1={x(i)} x2={x(i)} y1={base} y2={base + 3} />
         ))}
-        {weeks.map((w) => (
+        {weeks.map((w, n) => (
           <g key={`w${w.i}`}>
             <line className="cf-week" x1={x(w.i)} x2={x(w.i)} y1={PAD.t} y2={base + 5} />
-            <text className="cf-label cf-label--small" x={x(w.i)} y={base + 15} textAnchor="middle">
-              {w.label}
-            </text>
+            {n % weekEvery === 0 && (
+              <text className="cf-label cf-label--small" x={x(w.i)} y={base + 15} textAnchor="middle">
+                {w.label}
+              </text>
+            )}
           </g>
         ))}
         {months.map((m) => (
@@ -153,7 +168,7 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
           <g key={`y${t}`}>
             <line className={t === 0 ? "cf-zero" : "cf-grid"} x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} />
             <text className="cf-label" x={PAD.l - 6} y={y(t) + 4} textAnchor="end">
-              {t < 0 ? "-" : ""}${(Math.abs(t) / 100).toLocaleString("en-US")}
+              {t < 0 ? "-" : ""}{phone && Math.abs(t) >= THOUSAND ? `$${Math.abs(t) / THOUSAND}k` : `$${(Math.abs(t) / 100).toLocaleString("en-US")}`}
             </text>
           </g>
         ))}
@@ -175,21 +190,22 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
           return cls ? <circle key={i} className={cls} cx={x(i)} cy={y(pt.cents)} r={kinds.has("budget") && kinds.size === 1 ? 2.5 : 4} /> : null;
         })}
         {months.map((m) => (
-          <text key={m.i} className="cf-label" x={x(m.i) + 3} y={H - 4}>
+          <text key={m.i} className="cf-label" x={Math.min(x(m.i) + 3, W - 26)} y={H - 4}>
             {m.label}
           </text>
         ))}
-        <text className="cf-label" x={PAD.l + 4} y={y(bufferCents) - 4}>
+        <text className="cf-label" x={phone ? W - PAD.r - 4 : PAD.l + 4} y={y(bufferCents) - 4} textAnchor={phone ? "end" : "start"}>
           Buffer {short(bufferCents)}
         </text>
         {extremes.map((m) => {
           const cx = x(m.i);
           const cy = y(points[m.i].cents);
-          const anchor = cx > W - 110 ? "end" : cx < PAD.l + 110 ? "start" : "middle";
+          // Labels grow on phones, so keep them inside the chart by anchoring toward the middle.
+          const anchor = cx > W * 0.62 ? "end" : cx < W * 0.38 ? "start" : "middle";
           return (
             <g key={m.cls} className={m.cls}>
               <circle className="cf-ext-dot" cx={cx} cy={cy} r={4} />
-              <text className="cf-ext" x={cx} y={m.above ? Math.max(PAD.t + 10, cy - 9) : Math.min(base - 4, cy + 17)} textAnchor={anchor}>
+              <text className="cf-ext" x={cx} y={m.above ? Math.max(PAD.t + 26, cy - 8) : Math.min(base - 30, cy + 8)} dominantBaseline={m.above ? "auto" : "hanging"} textAnchor={anchor}>
                 {m.above ? "High" : "Low"} {short(points[m.i].cents)} · {day(points[m.i].date, { month: "numeric", day: "numeric" })}
               </text>
             </g>
@@ -207,7 +223,7 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
       </div>
       <div id="cf-open" className={`cf-open${open !== null ? " cf-open--on" : ""}`} aria-live="polite" inert={open === null}>
         <div className="cf-open-inner">
-          <div className="cf-day cf-day--open">
+          <div className="cf-day cf-day--open" key={shown}>
             <DayDetails p={points[shown]} isToday={shown === todayIndex} afterToday={shown > todayIndex} dailyBudgets={dailyBudgets} onClose={() => openDay(null)} />
           </div>
         </div>

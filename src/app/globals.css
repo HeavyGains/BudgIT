@@ -779,18 +779,23 @@ a.add-item { color: inherit; text-decoration: none; }
 .cf-ext-dot { stroke: var(--surface); stroke-width: 1.5; }
 .cf-hi .cf-ext-dot { fill: var(--positive); }
 .cf-lo .cf-ext-dot { fill: var(--negative); }
+/* Tablets still scale the 960-wide chart down a little; phones draw in real pixels. */
+@media (min-width: 700px) and (max-width: 1100px) { .cf-ext { font-size: 16px; } }
+@media (max-width: 699px) { .cf-ext { font-size: 13px; } }
 .cashflow svg[role="slider"] { cursor: pointer; }
 .cf-day--float { display: none; }
 @media (min-width: 700px) { .cf-day--float { display: grid; } }
 .cf-hint { font-size: 0.75rem; }
 .cashflow .cf-day--open { position: static; width: auto; pointer-events: auto; box-shadow: none; border: 0; height: auto; max-height: none; overflow: visible; margin-top: 8px; padding: 8px 10px; gap: 4px; }
-.cf-open { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.22s ease; }
+.cf-open { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.35s ease; }
+.cf-open--on .cf-day--open { animation: cf-fade 0.35s ease; }
+@keyframes cf-fade { from { opacity: 0; } to { opacity: 1; } }
 .cf-open--on { grid-template-rows: 1fr; }
 .cf-open-inner { overflow: hidden; min-height: 0; }
 .cf-day--open .cf-day-head { grid-template-columns: auto 1fr auto auto; }
 .cf-close { border: 0; background: none; color: var(--text-muted); font-size: 1.25rem; line-height: 1; padding: 0 4px; min-width: 28px; min-height: 28px; cursor: pointer; }
 .cf-close:hover { color: var(--text); }
-@media (prefers-reduced-motion: reduce) { .cf-open { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .cf-open { transition: none; } .cf-open--on .cf-day--open { animation: none; } }
 
 /* Compact card panel: name, owed, safe to pay and the plan on one row */
 .card-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }

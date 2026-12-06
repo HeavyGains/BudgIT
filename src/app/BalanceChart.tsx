@@ -3,19 +3,22 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { BalancePoint } from "@/lib/balance-history";
 import { formatCents } from "@/lib/money";
+import { useChartWidth } from "@/lib/use-chart-width";
 
-const W = 960;
 const H_FULL = 220;
 /** A shorter chart for panels that sit under the main one. */
 const H_COMPACT = 150;
-const PAD = { l: 56, r: 8, t: 22, b: 30 };
+const PAD_WIDE = { l: 56, r: 8, t: 22, b: 30 };
+const PAD_PHONE = { l: 50, r: 6, t: 22, b: 28 };
 
 const short = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
 const day = (date: string, opts: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 
 /** One account's balance over time: history solid, the projection dashed. Hover or tap a day for its rows. */
 export function BalanceChart({ points, label, projection, compact = false }: { points: BalancePoint[]; label: string; projection: string; compact?: boolean }) {
-  const H = compact ? H_COMPACT : H_FULL;
+  const { ref, W, phone } = useChartWidth();
+  const H = phone ? (compact ? 150 : 190) : compact ? H_COMPACT : H_FULL;
+  const PAD = phone ? PAD_PHONE : PAD_WIDE;
   const todayIdx = Math.max(0, points.findLastIndex((p) => !p.future));
   const [sel, setSel] = useState(todayIdx);
   // The day's box floats over the chart while you point at it, so the page never changes length.
@@ -34,7 +37,7 @@ export function BalanceChart({ points, label, projection, compact = false }: { p
   const ticks = Array.from({ length: Math.round((top - bottom) / step) + 1 }, (_, i) => bottom + i * step);
   const path = (from: number, to: number) => points.slice(from, to + 1).map((p, i) => `${i ? "L" : "M"}${x(from + i).toFixed(1)},${y(p.cents).toFixed(1)}`).join("");
   const months = points.flatMap((p, i) => (p.date.endsWith("-01") ? [i] : []));
-  const labelEvery = Math.ceil(months.length / 12);
+  const labelEvery = Math.ceil(months.length / (phone ? Math.max(3, Math.floor(W / 60)) : 12));
 
   function pick(e: PointerEvent<SVGSVGElement>) {
     setActive(true);
@@ -53,7 +56,7 @@ export function BalanceChart({ points, label, projection, compact = false }: { p
   const p = points[sel];
   return (
     <figure className="cashflow bal-chart">
-      <div className="cf-plot">
+      <div className="cf-plot" ref={ref}>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
@@ -70,7 +73,7 @@ export function BalanceChart({ points, label, projection, compact = false }: { p
           <g key={t}>
             <line className={t === 0 ? "cf-zero" : "cf-grid"} x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} />
             <text className="cf-label" x={PAD.l - 6} y={y(t) + 4} textAnchor="end">
-              {short(t)}
+              {phone && Math.abs(t) >= 100000 ? `${t < 0 ? "-" : ""}$${Math.round(Math.abs(t) / 100000)}k` : short(t)}
             </text>
           </g>
         ))}
@@ -78,7 +81,7 @@ export function BalanceChart({ points, label, projection, compact = false }: { p
           <g key={i}>
             <line className="cf-month" x1={x(i)} x2={x(i)} y1={PAD.t} y2={H - PAD.b} />
             {n % labelEvery === 0 && (
-              <text className="cf-label" x={x(i) + 3} y={H - PAD.b + 16}>
+              <text className="cf-label" x={Math.min(x(i) + 3, W - 40)} y={H - PAD.b + 16}>
                 {day(points[i].date, { month: "short" })}
                 {points[i].date.slice(5, 7) === "01" ? ` '${points[i].date.slice(2, 4)}` : ""}
               </text>
