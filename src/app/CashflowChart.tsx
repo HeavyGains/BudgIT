@@ -70,6 +70,17 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
   // Weeks start on Sunday.
   const weeks = points.flatMap((p, i) => (new Date(`${p.date}T12:00:00Z`).getUTCDay() === 0 ? [{ i, label: String(Number(p.date.slice(8))) }] : []));
   const base = H - PAD.b;
+  // Highest and lowest expected balance ahead, labeled on the line.
+  const extremes = ahead.length > 1
+    ? (() => {
+        let hi = todayIndex, lo = todayIndex;
+        ahead.forEach((a, k) => {
+          if (a.cents > points[hi].cents) hi = todayIndex + k;
+          if (a.cents < points[lo].cents) lo = todayIndex + k;
+        });
+        return hi === lo ? [] : [{ i: hi, cls: "cf-hi", above: true }, { i: lo, cls: "cf-lo", above: false }];
+      })()
+    : [];
   const p = points[sel];
   const clamp = (i: number) => Math.min(points.length - 1, Math.max(0, i));
 
@@ -171,6 +182,19 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
         <text className="cf-label" x={PAD.l + 4} y={y(bufferCents) - 4}>
           Buffer {short(bufferCents)}
         </text>
+        {extremes.map((m) => {
+          const cx = x(m.i);
+          const cy = y(points[m.i].cents);
+          const anchor = cx > W - 110 ? "end" : cx < PAD.l + 110 ? "start" : "middle";
+          return (
+            <g key={m.cls} className={m.cls}>
+              <circle className="cf-ext-dot" cx={cx} cy={cy} r={4} />
+              <text className="cf-ext" x={cx} y={m.above ? Math.max(PAD.t + 10, cy - 9) : Math.min(base - 4, cy + 17)} textAnchor={anchor}>
+                {m.above ? "High" : "Low"} {short(points[m.i].cents)} · {day(points[m.i].date, { month: "numeric", day: "numeric" })}
+              </text>
+            </g>
+          );
+        })}
         <line className="cf-sel" x1={x(sel)} x2={x(sel)} y1={PAD.t} y2={H - PAD.b} />
         <circle className="cf-sel-dot" cx={x(sel)} cy={y(p.cents)} r={5} />
       </svg>

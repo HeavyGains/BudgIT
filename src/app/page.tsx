@@ -5,7 +5,6 @@ import { loadHome } from "@/lib/forecast-db";
 import { formatCents } from "@/lib/money";
 import { refreshBills } from "@/lib/bills-db";
 import { refreshVendors } from "@/lib/vendors-db";
-import { BIG_BILL } from "@/lib/forecast";
 import { setCardPlan } from "./actions";
 import { BalanceChart } from "./BalanceChart";
 import { CashflowChart, type ChartItem, type ChartPoint } from "./CashflowChart";
@@ -62,7 +61,6 @@ export default async function HomePage() {
     const [posted] = points.splice(todayAt, 1);
     points[todayAt].items = [...posted.items, ...points[todayAt].items];
   }
-  const bigBills = f.events.filter((e) => e.kind === "bill" && -e.cents >= BIG_BILL).length;
   // Never more than the card owes; the rest is room to spare.
   const owed = card ? Math.max(0, card.cents) : null;
   const payable = owed === null ? safe.cents : Math.min(safe.cents, owed);
@@ -80,9 +78,6 @@ export default async function HomePage() {
         <section className="card home-chart" aria-labelledby="cashflow-title">
           <h2 id="cashflow-title">{home.checking.name}: last 30 days and next 90</h2>
           <CashflowChart points={points} bufferCents={safe.bufferCents} dailyBudgets={f.daily} />
-          <p className="muted">
-            Lowest ahead: {formatCents(f.low.lowCents)} on {shortDate(f.low.date, today)}, if bills run high and pay runs low. {bigBills} bills of $300 or more in the next 90 days. Everyday spending comes from your <Link href="/budget">budgets</Link>, about {formatCents(home.budgetMonthlyCents)} a month from checking.
-          </p>
         </section>
 
         <div className="home-side">

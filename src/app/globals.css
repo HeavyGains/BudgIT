@@ -772,7 +772,13 @@ a.add-item { color: inherit; text-decoration: none; }
   .cf-day--idle { display: none; }
 }
 
-/* Home forecast: clicked day slides open below the chart */
+/* Home forecast: high and low marks, clicked day slides open below the chart */
+.cf-ext { font-size: 12px; font-weight: 700; font-family: var(--font-num); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+.cf-hi .cf-ext { fill: var(--positive); }
+.cf-lo .cf-ext { fill: var(--negative); }
+.cf-ext-dot { stroke: var(--surface); stroke-width: 1.5; }
+.cf-hi .cf-ext-dot { fill: var(--positive); }
+.cf-lo .cf-ext-dot { fill: var(--negative); }
 .cashflow svg[role="slider"] { cursor: pointer; }
 .cf-day--float { display: none; }
 @media (min-width: 700px) { .cf-day--float { display: grid; } }
