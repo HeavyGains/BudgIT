@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { BIG_BILL } from "@/lib/forecast";
 import { formatCents } from "@/lib/money";
 import { useChartWidth } from "@/lib/use-chart-width";
@@ -56,6 +56,8 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
   const [open, setOpen] = useState<number | null>(null);
   // Remember the last opened day so the panel keeps its content while it folds away.
   const [shown, setShown] = useState(todayIndex);
+  const swap = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (swap.current) clearTimeout(swap.current); }, []);
   const sel = hover ?? open ?? todayIndex;
   // The axis runs in whole $1,000 steps (wider steps if the range is huge).
   const top = Math.ceil(Math.max(...points.map((p) => p.highCents), bufferCents) / THOUSAND) * THOUSAND;
@@ -95,8 +97,14 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
     return clamp(Math.round(((at - PAD.l) / (W - PAD.l - PAD.r)) * (points.length - 1)));
   }
   function openDay(i: number | null) {
+    const wasOpen = open !== null;
     setOpen(i);
-    if (i !== null) setShown(i);
+    if (i === null) return;
+    // Switching days while the list is open waits a moment and then fades the
+    // new day in, so dragging across days doesn't flicker the list.
+    if (swap.current) clearTimeout(swap.current);
+    if (wasOpen) swap.current = setTimeout(() => setShown(i), 220);
+    else setShown(i);
   }
   function move(e: PointerEvent<SVGSVGElement>) {
     if (e.pointerType === "mouse") setHover(indexAt(e));
@@ -215,7 +223,7 @@ export function CashflowChart({ points, bufferCents, dailyBudgets }: { points: C
       </div>
       <div id="cf-open" className={`cf-open${open !== null ? " cf-open--on" : ""}`} aria-live="polite" inert={open === null}>
         <div className="cf-open-inner">
-          <div className="cf-day cf-day--open">
+          <div className="cf-day cf-day--open" key={shown}>
             <DayDetails p={points[shown]} isToday={shown === todayIndex} afterToday={shown > todayIndex} dailyBudgets={dailyBudgets} onClose={() => openDay(null)} />
           </div>
         </div>
