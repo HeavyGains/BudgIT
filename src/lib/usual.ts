@@ -94,3 +94,23 @@ export function usualAmount(amounts: number[], n = 6): number {
 export function within(date: string, asOf: string, days: number): boolean {
   return date <= asOf && date >= addDays(asOf, -days);
 }
+
+/**
+ * What each category usually comes to by this day of the month: for each
+ * of the last few whole months, spending from its 1st through the same
+ * day (or its last day, in a shorter month), averaged. Fairer than an even
+ * pace for things that land early, like rent on the 1st.
+ */
+export function usualByDay(spends: CatSpend[], asOf: string, firstDate: string, max = 3): Map<string | null, number> {
+  const months = fullMonths(asOf, firstDate, max);
+  const out = new Map<string | null, number>();
+  if (!months.length) return out;
+  const day = Number(asOf.slice(8, 10));
+  const cutoff = new Map(months.map((m) => [m, Math.min(day, daysInMonth(`${m}-01`))]));
+  for (const s of spends) {
+    const last = cutoff.get(monthOf(s.date));
+    if (last !== undefined && Number(s.date.slice(8, 10)) <= last) out.set(s.category, (out.get(s.category) ?? 0) + s.cents);
+  }
+  for (const [k, v] of out) out.set(k, Math.round(v / months.length));
+  return out;
+}

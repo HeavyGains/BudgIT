@@ -6,11 +6,13 @@ import { localToday, shortDate } from "@/lib/bills";
 import { refreshBills } from "@/lib/bills-db";
 import { BUDGET_DAYS } from "@/lib/budgets";
 import { budgetLabel, budgetNotes, listBudgets, TRANSFERS, type Budget } from "@/lib/budgets-db";
+import { loadTrends } from "@/lib/trends-db";
 import { listCategories, listGroups } from "@/lib/categories-db";
 import { formatCents } from "@/lib/money";
 import { refreshVendors } from "@/lib/vendors-db";
 import { flipExclude, moveCharge, setBudget } from "./actions";
 import { BudgetNote } from "./BudgetNote";
+import { BudgetTrends } from "./BudgetTrends";
 import { MoveCloser } from "./MoveCloser";
 
 export const metadata: Metadata = { title: "Budget" };
@@ -34,7 +36,7 @@ export default async function BudgetPage() {
   await refreshVendors(db);
   await refreshBills(db);
   const today = localToday();
-  const [list, groupRows, cats, notes] = await Promise.all([listBudgets(db), listGroups(db), listCategories(db), budgetNotes(db)]);
+  const [list, groupRows, cats, notes, trends] = await Promise.all([listBudgets(db), listGroups(db), listCategories(db), budgetNotes(db), loadTrends(db)]);
   // Budgets sit under their category's major group; transfers and Uncategorized go last.
   const groupOf = new Map(cats.map((c) => [c.name, c.groupId]));
   // Every category to move a charge to, under its group.
@@ -47,9 +49,12 @@ export default async function BudgetPage() {
     .filter((g) => g.items.length);
   const everyday = list.filter((b) => b.pattern !== "off").reduce((t, b) => t + b.useCents, 0);
   const billTotal = list.reduce((t, b) => t + b.billMonthlyCents, 0);
+  // What spending is budgeted at a month, without money moved out.
+  const spendBudget = list.filter((b) => b.category !== TRANSFERS).reduce((t, b) => t + monthTotal(b), 0);
 
   return (
     <Screen title="Budget" intro="Everything each category costs a month: its bills (from Bills) and its everyday budget. Home's forecast uses both.">
+      {trends && list.length > 0 && <BudgetTrends trends={trends} budgetCents={spendBudget} />}
       <section className="card setting">
         <div>
           <h2>
