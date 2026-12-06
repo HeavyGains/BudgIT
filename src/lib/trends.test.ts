@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupBars, monthPace, movers } from "./trends";
+import { groupBars, monthlyByGroup, monthPace, movers } from "./trends";
 import { usualByDay } from "./usual";
 
 const s = (date: string, category: string | null, dollars: number) => ({ date, category, cents: dollars * 100 });
@@ -66,5 +66,19 @@ describe("groupBars", () => {
       ["Food", 40000, 20000, "ahead"],
       ["Car", 2000, 3000, "over"],
     ]);
+  });
+});
+
+describe("monthlyByGroup", () => {
+  it("totals whole months and this month so far by group, oldest first", () => {
+    const list = [s("2026-10-02", "Rent", 1200), s("2026-11-02", "Rent", 1200), s("2026-11-09", "Dining", 50), s("2026-12-03", "Dining", 20), s("2026-12-09", "Dining", 99), s("2026-09-20", "Rent", 1)];
+    const group = (c: string | null) => (c === "Rent" ? "Housing" : "Food");
+    const bars = monthlyByGroup(list, group, "2026-12-05", "2026-09-15");
+    expect(bars.map((b) => [b.month, b.total, b.partial])).toEqual([
+      ["2026-10", 120000, false],
+      ["2026-11", 125000, false],
+      ["2026-12", 2000, true],
+    ]);
+    expect(bars[1].byGroup.get("Food")).toBe(5000);
   });
 });

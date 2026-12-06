@@ -3,7 +3,7 @@
  * categories that moved most. Pure functions over "your usual" baselines,
  * so they cost no AI and are tested without the database.
  */
-import { categoryUsual, fullMonths, monthToDate, usualByDay, type CatSpend } from "./usual";
+import { categoryUsual, fullMonths, monthStart, monthToDate, usualByDay, type CatSpend } from "./usual";
 
 export type Mover = {
   category: string;
@@ -83,4 +83,34 @@ export function groupBars(groups: { name: string; categories: (string | null)[];
     })
     .filter((g) => g.budgetCents > 0 || g.spentCents > 0)
     .sort((a, b) => b.budgetCents - a.budgetCents || a.name.localeCompare(b.name));
+}
+
+export type MonthBar = {
+  /** "2026-12" */
+  month: string;
+  total: number;
+  /** Cents per group name. */
+  byGroup: Map<string, number>;
+  /** The month asOf is in: only spending so far. */
+  partial: boolean;
+};
+
+/**
+ * C: spending per month by group, for the whole months your data covers
+ * (up to `back`), plus this month so far, oldest first. Each piece goes to
+ * the group `groupOf` names for its category.
+ */
+export function monthlyByGroup(spends: CatSpend[], groupOf: (category: string | null) => string, asOf: string, firstDate: string, back = 6): MonthBar[] {
+  const months = [...fullMonths(asOf, firstDate, back)].reverse();
+  const current = monthStart(asOf).slice(0, 7);
+  const bars = new Map<string, MonthBar>([...months, current].map((m) => [m, { month: m, total: 0, byGroup: new Map(), partial: m === current }]));
+  for (const s of spends) {
+    if (s.date > asOf) continue;
+    const bar = bars.get(s.date.slice(0, 7));
+    if (!bar) continue;
+    const g = groupOf(s.category);
+    bar.byGroup.set(g, (bar.byGroup.get(g) ?? 0) + s.cents);
+    bar.total += s.cents;
+  }
+  return [...bars.values()];
 }
