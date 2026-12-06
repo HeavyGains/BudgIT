@@ -26,6 +26,9 @@ export type MonthPace = {
   months: number;
 };
 
+/** Cookie that remembers which Budget chart you picked. */
+export const VIEW_COOKIE = "budget_view";
+
 /** Changes smaller than this are noise, not movers. */
 export const MOVER_MIN_CENTS = 1500;
 /** How many movers show. */
@@ -54,4 +57,30 @@ export function movers(spends: CatSpend[], asOf: string, firstDate: string, show
     out.push({ category, spentCents: s, usualByCents: u, usualMonthCents: month.get(category)?.monthlyCents ?? 0, diffCents: diff, pct: u > 0 ? Math.round((diff / u) * 100) : null });
   }
   return out.sort((a, b) => Math.abs(b.diffCents) - Math.abs(a.diffCents) || a.category.localeCompare(b.category)).slice(0, shown);
+}
+
+export type GroupBar = {
+  name: string;
+  /** What the group's categories are budgeted at a month, bills included. */
+  budgetCents: number;
+  /** Spent this month so far, bills included. */
+  spentCents: number;
+  /** What the group usually comes to by this day. */
+  usualByCents: number;
+  /** over = past its monthly budget; ahead = well ahead of usual by now; ok = neither. */
+  tone: "ok" | "ahead" | "over";
+};
+
+/** Each category group this month against its budget, biggest budget first. Groups with no budget and no spending are left out. */
+export function groupBars(groups: { name: string; categories: (string | null)[]; budgetCents: number }[], spent: Map<string | null, number>, usualBy: Map<string | null, number>): GroupBar[] {
+  const sum = (m: Map<string | null, number>, cats: (string | null)[]) => cats.reduce((t, c) => t + (m.get(c) ?? 0), 0);
+  return groups
+    .map((g) => {
+      const s = sum(spent, g.categories);
+      const u = sum(usualBy, g.categories);
+      const tone: GroupBar["tone"] = g.budgetCents > 0 && s > g.budgetCents ? "over" : s - u > Math.max(2500, u * 0.1) ? "ahead" : "ok";
+      return { name: g.name, budgetCents: g.budgetCents, spentCents: s, usualByCents: u, tone };
+    })
+    .filter((g) => g.budgetCents > 0 || g.spentCents > 0)
+    .sort((a, b) => b.budgetCents - a.budgetCents || a.name.localeCompare(b.name));
 }

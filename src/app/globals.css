@@ -931,3 +931,12 @@ a.add-item { color: inherit; text-decoration: none; }
 .trend-half--r i { background: var(--negative); border-radius: 0 5px 5px 0; }
 .trend-sub { grid-column: 1 / -1; font-size: 0.875rem; }
 @media (prefers-reduced-motion: reduce) { .trend-fill { transition: none; } }
+.trend-switch { margin: 0 0 12px; }
+.trend-fill--ahead { background: var(--warning); }
+.trend-fill--over { background: var(--negative); }
+.trend-group { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 10px 0; }
+.trend-of { font-family: var(--font-num); white-space: nowrap; }
+.trend-meter--sm { grid-column: 1 / -1; height: 12px; margin: 2px 0 4px; }
+.trend-meter--sm .trend-mark { top: -4px; bottom: -4px; width: 2px; }
+.trend-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8125rem; margin: 6px 0 0; }
+.trend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; background: var(--positive); }

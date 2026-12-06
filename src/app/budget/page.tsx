@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { Screen } from "@/components/Screen";
 import { getDb } from "@/db";
@@ -6,6 +7,7 @@ import { localToday, shortDate } from "@/lib/bills";
 import { refreshBills } from "@/lib/bills-db";
 import { BUDGET_DAYS } from "@/lib/budgets";
 import { budgetLabel, budgetNotes, listBudgets, TRANSFERS, type Budget } from "@/lib/budgets-db";
+import { groupBars, VIEW_COOKIE } from "@/lib/trends";
 import { loadTrends } from "@/lib/trends-db";
 import { listCategories, listGroups } from "@/lib/categories-db";
 import { formatCents } from "@/lib/money";
@@ -51,10 +53,23 @@ export default async function BudgetPage() {
   const billTotal = list.reduce((t, b) => t + b.billMonthlyCents, 0);
   // What spending is budgeted at a month, without money moved out.
   const spendBudget = list.filter((b) => b.category !== TRANSFERS).reduce((t, b) => t + monthTotal(b), 0);
+  // Groups vs budget: every category in a group, including ones with no budget row yet; Other = Uncategorized.
+  const groupSpend = trends
+    ? groupBars(
+        groups.map((g) => {
+          const named = g.id === null ? [null] : cats.filter((c) => c.groupId === g.id).map((c) => c.name);
+          const items = g.items.filter((b) => b.category !== TRANSFERS);
+          return { name: g.name, categories: [...new Set([...named, ...items.map((b) => b.category)])], budgetCents: items.reduce((t, b) => t + monthTotal(b), 0) };
+        }),
+        trends.spent,
+        trends.usualBy,
+      )
+    : [];
+  const view = (await cookies()).get(VIEW_COOKIE)?.value ?? "movers";
 
   return (
     <Screen title="Budget" intro="Everything each category costs a month: its bills (from Bills) and its everyday budget. Home's forecast uses both.">
-      {trends && list.length > 0 && <BudgetTrends trends={trends} budgetCents={spendBudget} />}
+      {trends && list.length > 0 && <BudgetTrends trends={trends} budgetCents={spendBudget} groups={groupSpend} view={view} />}
       <section className="card setting">
         <div>
           <h2>
