@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { monthPace, movers } from "./trends";
+import { groupBars, monthPace, movers } from "./trends";
 import { usualByDay } from "./usual";
 
 const s = (date: string, category: string | null, dollars: number) => ({ date, category, cents: dollars * 100 });
@@ -44,5 +44,27 @@ describe("movers", () => {
 
   it("sums the month against the usual by today", () => {
     expect(monthPace(history, "2026-12-05", "2026-01-01")).toEqual({ spentCents: 91500, usualByCents: 25000, months: 3 });
+  });
+});
+
+describe("groupBars", () => {
+  it("sums categories per group and flags over and ahead", () => {
+    const spent = new Map<string | null, number>([["Rent", 120000], ["Dining", 30000], ["Groceries", 10000], ["Gas", 2000]]);
+    const usual = new Map<string | null, number>([["Rent", 120000], ["Dining", 5000], ["Groceries", 15000], ["Gas", 3000]]);
+    const bars = groupBars(
+      [
+        { name: "Food", categories: ["Dining", "Groceries"], budgetCents: 60000 },
+        { name: "Housing", categories: ["Rent"], budgetCents: 120000 },
+        { name: "Car", categories: ["Gas"], budgetCents: 1500 },
+        { name: "Empty", categories: ["Nope"], budgetCents: 0 },
+      ],
+      spent,
+      usual,
+    );
+    expect(bars.map((b) => [b.name, b.spentCents, b.usualByCents, b.tone])).toEqual([
+      ["Housing", 120000, 120000, "ok"],
+      ["Food", 40000, 20000, "ahead"],
+      ["Car", 2000, 3000, "over"],
+    ]);
   });
 });
