@@ -8,8 +8,8 @@ import { useChartWidth } from "@/lib/use-chart-width";
 const H_FULL = 220;
 /** A shorter chart for panels that sit under the main one. */
 const H_COMPACT = 150;
-const PAD_WIDE = { l: 56, r: 8, t: 22, b: 30 };
-const PAD_PHONE = { l: 50, r: 6, t: 22, b: 28 };
+const PAD_WIDE = { l: 10, r: 10, t: 22, b: 30 };
+const PAD_PHONE = { l: 4, r: 4, t: 22, b: 28 };
 
 const short = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
 const day = (date: string, opts: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
@@ -17,7 +17,7 @@ const day = (date: string, opts: Intl.DateTimeFormatOptions) => new Date(`${date
 /** One account's balance over time: history solid, the projection dashed. Hover or tap a day for its rows. */
 export function BalanceChart({ points, label, projection, compact = false }: { points: BalancePoint[]; label: string; projection: string; compact?: boolean }) {
   const { ref, W, phone } = useChartWidth();
-  const H = phone ? (compact ? 150 : 190) : compact ? H_COMPACT : H_FULL;
+  const H = phone ? (compact ? 160 : 200) : compact ? H_COMPACT : H_FULL;
   const PAD = phone ? PAD_PHONE : PAD_WIDE;
   const todayIdx = Math.max(0, points.findLastIndex((p) => !p.future));
   const [sel, setSel] = useState(todayIdx);
@@ -29,7 +29,7 @@ export function BalanceChart({ points, label, projection, compact = false }: { p
   const max = Math.max(...values, 0);
   const min = Math.min(...values, 0);
   // About five gridlines in round steps.
-  const step = [1, 2, 5].flatMap((n) => [100, 1000, 10000, 100000, 1000000].map((m) => n * m * 100)).sort((a, b) => a - b).find((s) => (max - min) / s <= 5) ?? 1e9;
+  const step = [1, 2, 5].flatMap((n) => [100, 1000, 10000, 100000, 1000000].map((m) => n * m * 100)).sort((a, b) => a - b).find((s) => (max - min) / s <= (phone ? 3 : 5)) ?? 1e9;
   const top = Math.ceil(max / step) * step || step;
   const bottom = Math.floor(min / step) * step;
   const x = (i: number) => PAD.l + (i / (points.length - 1)) * (W - PAD.l - PAD.r);
@@ -72,7 +72,7 @@ export function BalanceChart({ points, label, projection, compact = false }: { p
         {ticks.map((t) => (
           <g key={t}>
             <line className={t === 0 ? "cf-zero" : "cf-grid"} x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} />
-            <text className="cf-label" x={PAD.l - 6} y={y(t) + 4} textAnchor="end">
+            <text className="cf-axis" x={W - PAD.r - 2} y={y(t) - 5} textAnchor="end">
               {phone && Math.abs(t) >= 100000 ? `${t < 0 ? "-" : ""}$${Math.round(Math.abs(t) / 100000)}k` : short(t)}
             </text>
           </g>
@@ -81,7 +81,7 @@ export function BalanceChart({ points, label, projection, compact = false }: { p
           <g key={i}>
             <line className="cf-month" x1={x(i)} x2={x(i)} y1={PAD.t} y2={H - PAD.b} />
             {n % labelEvery === 0 && (
-              <text className="cf-label" x={Math.min(x(i) + 3, W - 40)} y={H - PAD.b + 16}>
+              <text className="cf-axis" x={Math.min(x(i) + 3, W - 44)} y={H - PAD.b + 18}>
                 {day(points[i].date, { month: "short" })}
                 {points[i].date.slice(5, 7) === "01" ? ` '${points[i].date.slice(2, 4)}` : ""}
               </text>
