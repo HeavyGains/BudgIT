@@ -852,3 +852,33 @@ a.add-item { color: inherit; text-decoration: none; }
 .plan-list li:first-child { border-top: 0; }
 .plan-name { flex: 1; min-width: 10rem; }
 .budget-note textarea { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+
+/* Home forecast, design A: numbers first, a quiet chart, marks in their own lane. */
+.cf-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 10px; }
+.cf-stats p { margin: 0; display: grid; gap: 2px; min-width: 0; }
+.cf-stats .muted { font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-stats .amount { font-size: 1.25rem; font-weight: 600; white-space: nowrap; }
+.cf-stats .amount--safe { color: var(--primary); }
+.amount--warn { color: var(--warning); }
+.cf-ranges { display: flex; gap: 8px; margin: 0 0 10px; }
+.cf-range { flex: 1; min-height: 36px; border-radius: 18px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 0.875rem var(--font-sans); cursor: pointer; }
+.cf-range[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+.cf-readout { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: baseline; margin: 0 0 6px; padding: 8px 10px; border-radius: var(--radius); background: var(--surface-2); }
+.cf-readout .amount { font-size: 1.125rem; font-weight: 600; }
+.cf-axis { fill: var(--text-muted); font-size: 13px; font-family: var(--font-num); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.cashflow--wide .cf-axis { font-size: 15px; }
+.cf-axis--buffer { fill: var(--warning); font-family: var(--font-sans); font-weight: 600; }
+.cf-bufferzone { fill: var(--warning); opacity: 0.12; }
+.cf-lane { stroke: var(--border); stroke-width: 1; }
+.cf-lo-dot { fill: var(--surface); stroke: var(--warning); stroke-width: 2.5; }
+.cf-mark { stroke: var(--surface); stroke-width: 2; }
+.cf-mark--pay { fill: var(--primary); }
+.cf-mark--pay .cf-mark-ink { fill: none; stroke: var(--primary-ink); stroke-width: 1.8; }
+.cf-mark--bill { fill: var(--negative); }
+.cf-mark--card { fill: var(--accent); }
+.cf-mark--due { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
+.cf-key li { display: inline-flex; align-items: center; gap: 4px; }
+.cf-key svg { display: inline; width: 16px; height: 16px; overflow: visible; }
+.cf-key i.cf-key-zone { width: 14px; height: 10px; border-radius: 2px; background: var(--warning); opacity: 0.35; margin: 0; }
+.cashflow > .cf-hint { margin: 4px 0 0; }
+@media (max-width: 380px) { .cf-stats .amount { font-size: 1.0625rem; } }

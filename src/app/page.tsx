@@ -76,8 +76,8 @@ export default async function HomePage() {
 
       <div className="home-grid">
         <section className="card home-chart" aria-labelledby="cashflow-title">
-          <h2 id="cashflow-title">{home.checking.name}: last 30 days and next 90</h2>
-          <CashflowChart points={points} bufferCents={safe.bufferCents} dailyBudgets={f.daily} />
+          <h2 id="cashflow-title">{home.checking.name} forecast</h2>
+          <CashflowChart points={points} bufferCents={safe.bufferCents} dailyBudgets={f.daily} safeCents={payable} safeNote={card ? "card, now" : "now"} />
         </section>
 
         <div className="home-side">
