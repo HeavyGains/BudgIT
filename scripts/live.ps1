@@ -80,11 +80,17 @@ switch ($Action) {
       -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$server`"" `
       -WorkingDirectory $root
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    # Watchdog: the task's restart setting only covers a failed launch, not the
+    # watcher being killed (a stray Ctrl+C took BudgIT down on 2026-12-06).
+    # Firing every 5 minutes starts it again; IgnoreNew makes it a no-op while
+    # it's running. After live:stop it comes back within 5 minutes; while a dev
+    # server holds the port it just waits, then takes over when dev stops.
+    $watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
       -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
       -MultipleInstances IgnoreNew -StartWhenAvailable
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-    Register-ScheduledTask -TaskName $task -Action $taskAction -Trigger $trigger -Settings $settings `
+    Register-ScheduledTask -TaskName $task -Action $taskAction -Trigger @($trigger, $watchdog) -Settings $settings `
       -Principal $principal -Description "Keeps BudgIT running on port $port" -Force | Out-Null
     Write-Host "Installed: BudgIT will start each time you sign in to Windows."
     Start-Live
@@ -97,15 +103,21 @@ switch ($Action) {
   "start" { Start-Live }
   "stop" {
     Stop-Live
-    Write-Host "Stopped. Port $port is free for npm run dev. Run npm run live:start when you're done."
+    Write-Host "Stopped. Port $port is free for npm run dev. BudgIT starts again on its own within 5 minutes and waits for the port; npm run live:start brings it back now."
   }
   "update" {
     Stop-Live
+    # Keep the watchdog from starting the server halfway through the build.
+    if (Get-Task) { Disable-ScheduledTask -TaskName $task | Out-Null }
     Push-Location $root
     try {
       & node (Join-Path $root "node_modules\next\dist\bin\next") build
       if ($LASTEXITCODE -ne 0) { throw "Build failed; BudgIT was not restarted." }
-    } finally { Pop-Location }
+    } finally {
+      Pop-Location
+      # Re-enabled even when the build fails, so the watchdog brings back the old build.
+      if (Get-Task) { Enable-ScheduledTask -TaskName $task | Out-Null }
+    }
     Start-Live
   }
   "status" { Show-Status }
