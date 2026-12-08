@@ -48,3 +48,19 @@ describe("planFeed", () => {
     expect(plan.rows[0].balanceCents).toBe(5_000);
   });
 });
+
+describe("planFeed balances", () => {
+  it("counts back over rows already saved too", () => {
+    const plan = planFeed(
+      [tx("a", "2026-12-01", -100, "A"), tx("b", "2026-12-03", -300, "B")],
+      [saved("csv", "2026-12-03", -300, "B")],
+      1_000,
+    );
+    expect(plan.rows.map((r) => [r.dedupeKey, r.balanceCents])).toEqual([["f|a", 1_300]]);
+  });
+
+  it("learns names from history but matches only against saved", () => {
+    const plan = planFeed([tx("a", "2026-12-05", -500, "NAUTICAL BEAN #12")], [], null, [saved("old", "2026-01-05", -500, "NAUTICAL BEAN", "DEBIT_CARD")]);
+    expect(plan.rows[0]).toMatchObject({ description: "NAUTICAL BEAN", type: "DEBIT_CARD" });
+  });
+});

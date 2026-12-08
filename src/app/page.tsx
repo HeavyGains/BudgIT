@@ -7,6 +7,7 @@ import { refreshBills } from "@/lib/bills-db";
 import { loadInsights } from "@/lib/insights-db";
 import { Insights } from "./Insights";
 import { refreshVendors } from "@/lib/vendors-db";
+import { syncBank } from "@/lib/sync-db";
 import { setCardPlan } from "./actions";
 import { BalanceChart } from "./BalanceChart";
 import { CashflowChart, type ChartItem, type ChartPoint } from "./CashflowChart";
@@ -16,6 +17,8 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const db = await getDb();
+  // Bank sync, if it's due. Home waits up to 8 seconds; a slower sync finishes in the background.
+  await Promise.race([syncBank(db, { auto: true }).catch(() => null), new Promise((done) => setTimeout(done, 8_000))]);
   await refreshVendors(db);
   await refreshBills(db);
   const today = localToday();
