@@ -48,6 +48,15 @@ export default async function SettingsPage() {
       </section>
       <section className="card setting">
         <div>
+          <h2>Bank sync</h2>
+          <p className="muted">Bring transactions in from your bank automatically through SimpleFIN, instead of CSV files.</p>
+        </div>
+        <Link href="/settings/bank-sync" className="button">
+          Set up bank sync
+        </Link>
+      </section>
+      <section className="card setting">
+        <div>
           <h2>Categories</h2>
           <p className="muted">Add, rename or remove the budget categories transactions are sorted into.</p>
         </div>
