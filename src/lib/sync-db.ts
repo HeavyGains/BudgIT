@@ -18,8 +18,8 @@ const LAST = "simplefin_last_sync";
 const AUTO_EVERY_MS = 6 * 60 * 60 * 1000;
 /** Ask again for the last week, so rows that post late still come in. */
 const OVERLAP_DAYS = 7;
-/** How far back a sync reaches at most (SimpleFIN warns past 45 days per call). */
-const FIRST_DAYS = 44;
+/** How far back a sync reaches at most. SimpleFIN warns at 44 days back, so stay well inside its 45-day limit. */
+const FIRST_DAYS = 30;
 
 export async function lastSync(db: Db): Promise<SyncResult | null> {
   const [row] = await db.select().from(settings).where(eq(settings.key, LAST));
