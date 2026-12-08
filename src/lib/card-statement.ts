@@ -5,6 +5,8 @@
  * and credits positive. Pure functions, no database, so they are easy to test.
  */
 
+import { unmatched } from "./overlap";
+
 export type StatementRow = {
   /** YYYY-MM-DD. */
   date: string;
@@ -148,14 +150,11 @@ export function parseStatement(pages: string[]): Statement {
  * matches once. Returns the indexes of rows that are new.
  */
 export function newRows(rows: StatementRow[], saved: { date: string; amountCents: number }[]): number[] {
-  const left = [...saved];
-  const near = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) <= 2 * 86_400_000;
-  return rows.flatMap((r, i) => {
-    const at = left.findIndex((s) => s.amountCents === r.amountCents && (near(s.date, r.date) || near(s.date, r.postDate)));
-    if (at < 0) return [i];
-    left.splice(at, 1);
-    return [];
-  });
+  return unmatched(
+    rows.map((r) => ({ dates: [r.date, r.postDate], amountCents: r.amountCents })),
+    saved,
+    2,
+  );
 }
 
 /**

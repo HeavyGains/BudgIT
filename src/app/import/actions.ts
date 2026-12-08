@@ -5,9 +5,12 @@ import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
-import { accounts, balances, imports, transactions } from "@/db/schema";
+import { accounts, imports, transactions } from "@/db/schema";
 import { fillBalances, guessMapping, mappedKeys, parseMapped, type Mapping } from "@/lib/csv-mapper";
 import { parseCents } from "@/lib/money";
+import { unmatched } from "@/lib/overlap";
+import { addDays } from "@/lib/recurrence";
+import { saveRows } from "@/lib/save-rows";
 import { chainBreaks, dedupeKeys, isSofiLayout, parseSofiCsv, splitCsv, type ChainBreak, type CsvRow } from "@/lib/sofi-csv";
 
 /** Column picks for a file that is not in the SoFi checking layout, and its ending balance. */
@@ -59,14 +62,24 @@ async function analyze(accountId: number, text: string, opts: ImportOptions = {}
   const where = eq(transactions.accountId, accountId);
 
   const known = new Set<string>();
+  // Rows bank sync already brought in, matched by amount and a date within 3 days.
+  const synced: { date: string; amountCents: number }[] = [];
   if (posted.length) {
     const saved = await db
-      .select({ key: transactions.dedupeKey })
+      .select({ key: transactions.dedupeKey, date: transactions.postedOn, amountCents: transactions.amountCents })
       .from(transactions)
-      .where(and(where, gte(transactions.postedOn, posted[0].date), lte(transactions.postedOn, posted.at(-1)!.date)));
-    for (const s of saved) known.add(s.key);
+      .where(and(where, gte(transactions.postedOn, addDays(posted[0].date, -3)), lte(transactions.postedOn, addDays(posted.at(-1)!.date, 3))));
+    for (const s of saved) {
+      known.add(s.key);
+      if (s.key.startsWith("f|")) synced.push(s);
+    }
   }
-  const fresh = posted.map((row, i) => ({ row, key: keys[i] })).filter((r) => !known.has(r.key));
+  const unkeyed = posted.map((row, i) => ({ row, key: keys[i] })).filter((r) => !known.has(r.key));
+  const fresh = unmatched(
+    unkeyed.map((r) => ({ dates: [r.row.date], amountCents: r.row.amountCents })),
+    synced,
+    3,
+  ).map((i) => unkeyed[i]);
   const [latest] = await db.select().from(transactions).where(where).orderBy(desc(transactions.postedOn), desc(transactions.id)).limit(1);
 
   // With no balance column, work the running balance out: back from the
@@ -121,44 +134,20 @@ export async function commitImport(accountId: number, fileName: string, text: st
   const { db, preview, fresh, hash, card, setsBalance } = result;
   if (!preview.ok) return { error: preview.errors[0] ?? "This file cannot be imported." };
 
-  if (fresh.length > 0) {
-    await db.transaction(async (tx) => {
-      const [batch] = await tx
-        .insert(imports)
-        .values({
-          accountId,
-          fileName: fileName.slice(0, 200),
-          fileHash: hash,
-          rowCount: preview.total,
-          addedCount: fresh.length,
-          firstDate: preview.firstDate,
-          lastDate: preview.lastDate,
-        })
-        .returning({ id: imports.id });
-      for (let i = 0; i < fresh.length; i += 200) {
-        await tx.insert(transactions).values(
-          fresh.slice(i, i + 200).map(({ row, key }) => ({
-            accountId,
-            importId: batch.id,
-            postedOn: row.date,
-            description: row.description,
-            type: row.type,
-            amountCents: row.amountCents,
-            balanceCents: row.balanceCents,
-            dedupeKey: key,
-          })),
-        );
-      }
-      // The account's balance is the running balance of its newest row,
-      // when the file gave one or you typed it.
-      if (!setsBalance) return;
-      const [newest] = await tx.select().from(balances).where(eq(balances.accountId, accountId)).orderBy(desc(balances.asOf)).limit(1);
-      const [last] = await tx.select().from(transactions).where(eq(transactions.accountId, accountId)).orderBy(desc(transactions.postedOn), desc(transactions.id)).limit(1);
-      if (last && (!newest || newest.asOf <= last.postedOn)) {
-        await tx.insert(balances).values({ accountId, asOf: last.postedOn, balanceCents: card ? -last.balanceCents : last.balanceCents });
-      }
-    });
-  }
+  await saveRows(
+    db,
+    accountId,
+    { fileName, fileHash: hash, rowCount: preview.total, firstDate: preview.firstDate, lastDate: preview.lastDate },
+    fresh.map(({ row, key }) => ({
+      postedOn: row.date,
+      description: row.description,
+      type: row.type,
+      amountCents: row.amountCents,
+      balanceCents: row.balanceCents,
+      dedupeKey: key,
+    })),
+    { card, setsBalance },
+  );
   revalidatePath("/activity");
   revalidatePath("/accounts");
   redirect(`/activity?added=${fresh.length}`);

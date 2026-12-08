@@ -1,0 +1,72 @@
+import { csvDescription } from "./card-statement";
+import { unmatched } from "./overlap";
+
+/**
+ * Turns transactions from a bank feed (bank sync) into rows shaped like
+ * the CSV import's, so they go through the same vendor cleanup,
+ * categories, transfer detection and bills.
+ */
+
+/** One transaction as the feed gives it. Amounts are money in (+) or out (-). */
+export type FeedTx = { id: string; date: string; amountCents: number; description: string; pending: boolean };
+
+/** A row already saved for the account. */
+export type SavedRow = { key: string; date: string; amountCents: number; description: string; type: string; balanceCents: number };
+
+export type NewRow = { postedOn: string; description: string; type: string; amountCents: number; balanceCents: number; dedupeKey: string };
+
+export type FeedPlan = { rows: NewRow[]; alreadyHad: number; pending: number };
+
+/** Feed rows are keyed by the feed's own id, so a second sync adds nothing. */
+export const feedKey = (id: string) => `f|${id}`;
+
+/**
+ * The rows to save from a feed pull. Pending rows wait until they post.
+ * Rows already saved from the feed are skipped by id; rows that came in
+ * by CSV or PDF are skipped by amount and a date within 3 days. Names are
+ * matched to the CSV's, and the type is borrowed from the newest saved row
+ * with that name, so rules that read the type keep working.
+ *
+ * Running balances count back from the feed's balance when given, else on
+ * from the newest saved row.
+ */
+export function planFeed(feed: FeedTx[], saved: SavedRow[], balanceCents: number | null): FeedPlan {
+  const posted = feed.filter((t) => !t.pending);
+  const keys = new Set(saved.map((s) => s.key));
+  const unkeyed = posted.filter((t) => !keys.has(feedKey(t.id)));
+  const fromFiles = saved.filter((s) => !s.key.startsWith("f|"));
+  const fresh = unmatched(
+    unkeyed.map((t) => ({ dates: [t.date], amountCents: t.amountCents })),
+    fromFiles,
+    3,
+  ).map((i) => unkeyed[i]);
+
+  // Oldest first, like every import.
+  const bySaved = [...saved].sort((a, b) => a.date.localeCompare(b.date));
+  const known = [...new Set(bySaved.map((s) => s.description))];
+  const typeOf = new Map(bySaved.map((s) => [s.description.toUpperCase(), s.type]));
+  const ordered = [...fresh].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const rows: NewRow[] = ordered.map((t) => {
+    const description = csvDescription(t.description.trim(), known);
+    return {
+      postedOn: t.date,
+      description,
+      type: typeOf.get(description.toUpperCase()) ?? "",
+      amountCents: t.amountCents,
+      balanceCents: 0,
+      dedupeKey: feedKey(t.id),
+    };
+  });
+
+  if (balanceCents !== null) {
+    let balance = balanceCents;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      rows[i].balanceCents = balance;
+      balance -= rows[i].amountCents;
+    }
+  } else {
+    let balance = bySaved.at(-1)?.balanceCents ?? 0;
+    for (const r of rows) r.balanceCents = balance += r.amountCents;
+  }
+  return { rows, alreadyHad: posted.length - fresh.length, pending: feed.length - posted.length };
+}
