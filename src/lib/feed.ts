@@ -27,24 +27,40 @@ export const feedKey = (id: string) => `f|${id}`;
  * matched to the CSV's, and the type is borrowed from the newest saved row
  * with that name, so rules that read the type keep working.
  *
+ * `history` (default: saved) is where names and types are learned from.
+ *
  * Running balances count back from the feed's balance when given, else on
  * from the newest saved row.
  */
-export function planFeed(feed: FeedTx[], saved: SavedRow[], balanceCents: number | null): FeedPlan {
+export function planFeed(feed: FeedTx[], saved: SavedRow[], balanceCents: number | null, history: SavedRow[] = saved): FeedPlan {
   const posted = feed.filter((t) => !t.pending);
   const keys = new Set(saved.map((s) => s.key));
   const unkeyed = posted.filter((t) => !keys.has(feedKey(t.id)));
   const fromFiles = saved.filter((s) => !s.key.startsWith("f|"));
-  const fresh = unmatched(
+  const byFile = unmatched(
     unkeyed.map((t) => ({ dates: [t.date], amountCents: t.amountCents })),
     fromFiles,
     3,
   ).map((i) => unkeyed[i]);
+  // A bank can hand the same transaction a new id. A synced row whose id
+  // is missing from this pull, with the same date, amount and name as a
+  // row with an unseen id, is that row again.
+  const pulled = new Set(posted.map((t) => feedKey(t.id)));
+  const oldest = posted.reduce((min, t) => (t.date < min ? t.date : min), "9999");
+  const orphans = saved.filter((s) => s.key.startsWith("f|") && !pulled.has(s.key) && s.date >= oldest);
+  const fresh = byFile.filter((t) => {
+    const name = t.description.trim().toUpperCase();
+    const at = orphans.findIndex((s) => s.date === t.date && s.amountCents === t.amountCents && name.startsWith(s.description.toUpperCase()));
+    if (at < 0) return true;
+    orphans.splice(at, 1);
+    return false;
+  });
 
   // Oldest first, like every import.
   const bySaved = [...saved].sort((a, b) => a.date.localeCompare(b.date));
-  const known = [...new Set(bySaved.map((s) => s.description))];
-  const typeOf = new Map(bySaved.map((s) => [s.description.toUpperCase(), s.type]));
+  const learned = [...history].sort((a, b) => a.date.localeCompare(b.date));
+  const known = [...new Set(learned.map((s) => s.description))];
+  const typeOf = new Map(learned.map((s) => [s.description.toUpperCase(), s.type]));
   const ordered = [...fresh].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const rows: NewRow[] = ordered.map((t) => {
     const description = csvDescription(t.description.trim(), known);
@@ -59,11 +75,16 @@ export function planFeed(feed: FeedTx[], saved: SavedRow[], balanceCents: number
   });
 
   if (balanceCents !== null) {
+    // Count back over every posted feed row, not just the new ones, so rows
+    // already saved still move the balance.
+    const after = new Map<string, number>();
     let balance = balanceCents;
-    for (let i = rows.length - 1; i >= 0; i--) {
-      rows[i].balanceCents = balance;
-      balance -= rows[i].amountCents;
+    const all = [...posted].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    for (let i = all.length - 1; i >= 0; i--) {
+      after.set(feedKey(all[i].id), balance);
+      balance -= all[i].amountCents;
     }
+    for (const r of rows) r.balanceCents = after.get(r.dedupeKey) ?? balanceCents;
   } else {
     let balance = bySaved.at(-1)?.balanceCents ?? 0;
     for (const r of rows) r.balanceCents = balance += r.amountCents;

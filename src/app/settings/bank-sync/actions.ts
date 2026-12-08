@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { connect, disconnect, setLinks, type Links } from "@/lib/simplefin-db";
+import { syncBank } from "@/lib/sync-db";
 
 const PAGE = "/settings/bank-sync";
 
@@ -37,4 +38,11 @@ export async function disconnectBank() {
   await disconnect(await getDb());
   revalidatePath(PAGE);
   redirect(`${PAGE}?note=disconnected`);
+}
+
+/** Brings new transactions in now. */
+export async function syncNow() {
+  const result = await syncBank(await getDb());
+  for (const path of ["/", "/activity", "/accounts", "/budget", "/bills", PAGE]) revalidatePath(path);
+  redirect(result ? `${PAGE}?note=synced` : `${PAGE}?error=${encodeURIComponent("Pick at least one BudgIT account below and save first.")}`);
 }
