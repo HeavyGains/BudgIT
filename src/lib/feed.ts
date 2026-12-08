@@ -17,6 +17,27 @@ export type NewRow = { postedOn: string; description: string; type: string; amou
 
 export type FeedPlan = { rows: NewRow[]; alreadyHad: number; pending: number };
 
+/**
+ * SoFi's feed puts the kind of transaction in front of the name, like
+ * "Debit Card: JERSEY MIKES" or "ACH: CLOUDFLARE"; the CSV keeps that in its
+ * Type column instead. Splits the two so names and rules line up.
+ */
+const KINDS: [RegExp, (amountCents: number) => string][] = [
+  [/^debit card$/i, () => "DEBIT_CARD"],
+  [/^ach$/i, (c) => (c > 0 ? "DIRECT_DEPOSIT" : "DIRECT_PAY")],
+  [/^direct deposit$/i, () => "DIRECT_DEPOSIT"],
+  [/^zelle$/i, () => "ZELLE"],
+  [/^atm$/i, () => "ATM"],
+  [/^interest( earned)?$/i, () => "INTEREST_EARNED"],
+  [/^check( deposit)?$/i, () => "CHECK"],
+];
+
+export function splitFeedName(raw: string, amountCents: number): { description: string; type: string } {
+  const m = /^([A-Za-z][A-Za-z ]{1,20}):\s*(.+)$/.exec(raw.trim());
+  const kind = m && KINDS.find(([re]) => re.test(m[1].trim()));
+  return kind ? { description: m[2].trim(), type: kind[1](amountCents) } : { description: raw.trim(), type: "" };
+}
+
 /** Feed rows are keyed by the feed's own id, so a second sync adds nothing. */
 export const feedKey = (id: string) => `f|${id}`;
 
@@ -49,7 +70,7 @@ export function planFeed(feed: FeedTx[], saved: SavedRow[], balanceCents: number
   const oldest = posted.reduce((min, t) => (t.date < min ? t.date : min), "9999");
   const orphans = saved.filter((s) => s.key.startsWith("f|") && !pulled.has(s.key) && s.date >= oldest);
   const fresh = byFile.filter((t) => {
-    const name = t.description.trim().toUpperCase();
+    const name = splitFeedName(t.description, t.amountCents).description.toUpperCase();
     const at = orphans.findIndex((s) => s.date === t.date && s.amountCents === t.amountCents && name.startsWith(s.description.toUpperCase()));
     if (at < 0) return true;
     orphans.splice(at, 1);
@@ -63,11 +84,12 @@ export function planFeed(feed: FeedTx[], saved: SavedRow[], balanceCents: number
   const typeOf = new Map(learned.map((s) => [s.description.toUpperCase(), s.type]));
   const ordered = [...fresh].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const rows: NewRow[] = ordered.map((t) => {
-    const description = csvDescription(t.description.trim(), known);
+    const split = splitFeedName(t.description, t.amountCents);
+    const description = csvDescription(split.description, known);
     return {
       postedOn: t.date,
       description,
-      type: typeOf.get(description.toUpperCase()) ?? "",
+      type: typeOf.get(description.toUpperCase()) || split.type,
       amountCents: t.amountCents,
       balanceCents: 0,
       dedupeKey: feedKey(t.id),

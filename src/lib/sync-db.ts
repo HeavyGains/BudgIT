@@ -1,8 +1,8 @@
 import "server-only";
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, like } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { accounts, balances, settings, transactions } from "@/db/schema";
-import { planFeed } from "./feed";
+import { planFeed, splitFeedName } from "./feed";
 import { addDays } from "./recurrence";
 import { saveRows } from "./save-rows";
 import { fetchAccounts, getLinks } from "./simplefin-db";
@@ -44,7 +44,28 @@ export function syncBank(db: Db, opts: { auto?: boolean } = {}): Promise<SyncRes
   return running;
 }
 
+/**
+ * Rows synced before names were split from their "Debit Card:" or "ACH:"
+ * prefix get the same cleanup now. Vendor names and categories follow on
+ * the next page visit.
+ */
+export async function repairFeedNames(db: Db): Promise<number> {
+  const rows = await db
+    .select({ id: transactions.id, description: transactions.description, type: transactions.type, amountCents: transactions.amountCents })
+    .from(transactions)
+    .where(like(transactions.dedupeKey, "f|%"));
+  let fixed = 0;
+  for (const r of rows) {
+    const split = splitFeedName(r.description, r.amountCents);
+    if (split.description === r.description) continue;
+    await db.update(transactions).set({ description: split.description, type: r.type || split.type }).where(eq(transactions.id, r.id));
+    fixed++;
+  }
+  return fixed;
+}
+
 async function run(db: Db, { auto = false }: { auto?: boolean }): Promise<SyncResult | null> {
+  await repairFeedNames(db);
   const links = await getLinks(db);
   const ids = Object.keys(links);
   if (!ids.length) return null;

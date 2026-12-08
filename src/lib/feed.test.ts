@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planFeed, type FeedTx, type SavedRow } from "./feed";
+import { planFeed, splitFeedName, type FeedTx, type SavedRow } from "./feed";
 import { unmatched } from "./overlap";
 
 const tx = (id: string, date: string, amountCents: number, description = "COFFEE SHOP", pending = false): FeedTx => ({ id, date, amountCents, description, pending });
@@ -77,5 +77,21 @@ describe("planFeed new ids", () => {
       null,
     );
     expect(plan.rows.map((r) => r.dedupeKey)).toEqual(["f|new2"]);
+  });
+});
+
+describe("splitFeedName", () => {
+  it("moves SoFi's prefix into the type", () => {
+    expect(splitFeedName("Debit Card: JERSEY MIKES", -2386)).toEqual({ description: "JERSEY MIKES", type: "DEBIT_CARD" });
+    expect(splitFeedName("ACH: CLOUDFLARE", -418)).toEqual({ description: "CLOUDFLARE", type: "DIRECT_PAY" });
+    expect(splitFeedName("ACH: LOCKHEED MARTIN", 250000)).toEqual({ description: "LOCKHEED MARTIN", type: "DIRECT_DEPOSIT" });
+  });
+  it("leaves other names alone", () => {
+    expect(splitFeedName("SQ *PIZZA REPUBLIC", -1200)).toEqual({ description: "SQ *PIZZA REPUBLIC", type: "" });
+    expect(splitFeedName("Note: something", -1)).toEqual({ description: "Note: something", type: "" });
+  });
+  it("is used when planning, so names match the CSV's", () => {
+    const plan = planFeed([tx("a", "2026-12-07", -2386, "Debit Card: JERSEY MIKES")], [], null, [saved("k", "2026-11-01", -900, "JERSEY MIKES 20202", "DEBIT_CARD")]);
+    expect(plan.rows[0]).toMatchObject({ description: "JERSEY MIKES", type: "DEBIT_CARD" });
   });
 });
