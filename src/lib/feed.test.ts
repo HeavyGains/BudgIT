@@ -64,3 +64,18 @@ describe("planFeed balances", () => {
     expect(plan.rows[0]).toMatchObject({ description: "NAUTICAL BEAN", type: "DEBIT_CARD" });
   });
 });
+
+describe("planFeed new ids", () => {
+  it("treats a synced row whose id changed as the same row", () => {
+    const plan = planFeed([tx("new1", "2026-12-06", -500, "GROCERY STORE")], [saved("f|old1", "2026-12-06", -500, "GROCERY STORE")], null);
+    expect(plan.rows).toEqual([]);
+  });
+  it("keeps a real second purchase when the first id is still there", () => {
+    const plan = planFeed(
+      [tx("old1", "2026-12-06", -500, "GROCERY STORE"), tx("new2", "2026-12-06", -500, "GROCERY STORE")],
+      [saved("f|old1", "2026-12-06", -500, "GROCERY STORE")],
+      null,
+    );
+    expect(plan.rows.map((r) => r.dedupeKey)).toEqual(["f|new2"]);
+  });
+});

@@ -18,8 +18,8 @@ const LAST = "simplefin_last_sync";
 const AUTO_EVERY_MS = 6 * 60 * 60 * 1000;
 /** Ask again for the last week, so rows that post late still come in. */
 const OVERLAP_DAYS = 7;
-/** How far back a first sync of an account reaches (SimpleFIN's limit per call is 90 days). */
-const FIRST_DAYS = 60;
+/** How far back a sync reaches at most (SimpleFIN warns past 45 days per call). */
+const FIRST_DAYS = 44;
 
 export async function lastSync(db: Db): Promise<SyncResult | null> {
   const [row] = await db.select().from(settings).where(eq(settings.key, LAST));
@@ -66,7 +66,7 @@ async function run(db: Db, { auto = false }: { auto?: boolean }): Promise<SyncRe
   }
   const froms = [...newestOf.values()].map((d) => (d ? addDays(d, -OVERLAP_DAYS) : addDays(today, -FIRST_DAYS)));
   if (froms.length) start = froms.sort()[0];
-  if (start < addDays(today, -89)) start = addDays(today, -89);
+  if (start < addDays(today, -FIRST_DAYS)) start = addDays(today, -FIRST_DAYS);
 
   const { accounts: remote, errors } = await fetchAccounts(db, { startDate: start, accountIds: ids });
   const result: SyncResult = { at: new Date().toISOString(), added: 0, alreadyHad: 0, pending: 0, errors: [...errors] };

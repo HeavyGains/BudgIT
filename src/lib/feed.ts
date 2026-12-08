@@ -37,11 +37,24 @@ export function planFeed(feed: FeedTx[], saved: SavedRow[], balanceCents: number
   const keys = new Set(saved.map((s) => s.key));
   const unkeyed = posted.filter((t) => !keys.has(feedKey(t.id)));
   const fromFiles = saved.filter((s) => !s.key.startsWith("f|"));
-  const fresh = unmatched(
+  const byFile = unmatched(
     unkeyed.map((t) => ({ dates: [t.date], amountCents: t.amountCents })),
     fromFiles,
     3,
   ).map((i) => unkeyed[i]);
+  // A bank can hand the same transaction a new id. A synced row whose id
+  // is missing from this pull, with the same date, amount and name as a
+  // row with an unseen id, is that row again.
+  const pulled = new Set(posted.map((t) => feedKey(t.id)));
+  const oldest = posted.reduce((min, t) => (t.date < min ? t.date : min), "9999");
+  const orphans = saved.filter((s) => s.key.startsWith("f|") && !pulled.has(s.key) && s.date >= oldest);
+  const fresh = byFile.filter((t) => {
+    const name = t.description.trim().toUpperCase();
+    const at = orphans.findIndex((s) => s.date === t.date && s.amountCents === t.amountCents && name.startsWith(s.description.toUpperCase()));
+    if (at < 0) return true;
+    orphans.splice(at, 1);
+    return false;
+  });
 
   // Oldest first, like every import.
   const bySaved = [...saved].sort((a, b) => a.date.localeCompare(b.date));
