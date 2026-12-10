@@ -17,6 +17,7 @@ export const TAB_ITEMS: NavItem[] = [
 
 /** Screens that live under More on the phone. */
 export const MORE_ITEMS: NavItem[] = [
+  { href: "/review", label: "Review", icon: "check" },
   { href: "/questions", label: "Questions", icon: "inbox" },
   { href: "/accounts", label: "Accounts", icon: "wallet" },
   { href: "/plan", label: "Plan", icon: "plan" },

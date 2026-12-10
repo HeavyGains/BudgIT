@@ -994,3 +994,21 @@ a.add-item { color: inherit; text-decoration: none; }
 .nws-rows li > :nth-child(n + 3) { text-align: right; font-family: var(--font-num); white-space: nowrap; }
 .nws-rows .trend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .nws-targets input { width: 4rem; }
+
+/* Review: new synced charges */
+.review-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.review-head p { margin: 0; }
+.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.review-item { padding: 10px 12px; }
+.review-top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+.review-vendor { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-meta { margin: 2px 0 6px; font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-form { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; }
+.review-form select { min-width: 0; width: 100%; }
+.review-form .review-every { grid-column: 1; grid-row: 2; }
+.review-form .button--primary { grid-column: 2; grid-row: 1 / span 2; }
+.review-form select.review-none { border-color: var(--warning); }
+.review-every { display: flex; align-items: center; gap: 4px; font-size: 0.85rem; color: var(--text-muted); }
+.review-form .button--primary { min-width: 44px; }
+.home-review { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; }
+.home-review p { margin: 0; }
