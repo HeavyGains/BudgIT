@@ -25,7 +25,7 @@ export function CardPayoff({ id, owedCents, aprBps, monthlyCents, today }: { id:
     : [];
 
   let summary: string;
-  if (!ready) summary = aprBps === null ? "Payoff timeline: add the card's APR" : "Payoff timeline: add what you pay a month";
+  if (!ready) summary = aprBps === null ? "Payoff timeline: import a card statement PDF or add the APR" : "Payoff timeline: add what you pay a month";
   else if (base!.months === null) summary = `Payoff: ${formatCents(monthlyCents)}/mo doesn't cover the interest`;
   else summary = `Payoff: $0 by ${monthText(payoffDate(today, base!.months))} · ${formatCents(base!.interestCents!)} interest`;
 

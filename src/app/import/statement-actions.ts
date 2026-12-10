@@ -111,6 +111,8 @@ export async function commitStatements(accountId: number, form: FormData): Promi
   let added = 0;
   let skipped = 0;
   let newestDue: string | null = null;
+  // The purchase APR from the newest statement, for Home's payoff timeline.
+  let newestAprBps: number | null = null;
   // The CSV's names for this card's vendors, so statement rows match them.
   const known = (await db.selectDistinct({ d: transactions.description }).from(transactions).where(eq(transactions.accountId, accountId))).map((r) => r.d);
   for (const r of await readFiles(form)) {
@@ -147,8 +149,13 @@ export async function commitStatements(accountId: number, form: FormData): Promi
     });
     added += fresh.length;
     if (s.dueDate) newestDue = s.dueDate;
+    if (s.aprPct !== null) newestAprBps = Math.round(s.aprPct * 100);
   }
-  if (newestDue) await db.update(accounts).set({ dueDay: Number(newestDue.slice(8, 10)) }).where(eq(accounts.id, accountId));
+  if (newestDue || newestAprBps !== null)
+    await db
+      .update(accounts)
+      .set({ ...(newestDue ? { dueDay: Number(newestDue.slice(8, 10)) } : {}), ...(newestAprBps !== null ? { aprBps: newestAprBps } : {}) })
+      .where(eq(accounts.id, accountId));
   revalidatePath("/activity");
   revalidatePath("/accounts");
   revalidatePath("/");
