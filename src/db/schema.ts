@@ -14,6 +14,10 @@ export const accounts = sqliteTable("accounts", {
   /** Credit card: the payment you plan to make next, and when. Home forecasts it. */
   planCents: integer("plan_cents"),
   planOn: text("plan_on"),
+  /** The day the plan was saved: only payments from then on can match it. */
+  planSetOn: text("plan_set_on"),
+  /** The checking payment Jason linked to the plan by hand; 0 = he said the automatic match was wrong. */
+  planPaidId: integer("plan_paid_id"),
   archived: integer("archived", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
 });

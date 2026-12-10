@@ -6,6 +6,7 @@ import { saveBudget, saveBudgetNote, toggleExclude, type Pattern } from "../budg
 import { addCategory, addGroup, isCategory, moveCategoryToGroup, renameCategory } from "../categories-db";
 import { addExpected, removeExpected, type ExpectedInput } from "../expected-db";
 import { saveVendorChoice } from "../vendors-db";
+import { linkCardPlan } from "../card-plan-db";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
@@ -39,6 +40,12 @@ async function run(db: Db, kind: string, p: Record<string, unknown>): Promise<st
       // Keep any name Jason gave the vendor.
       const [rule] = await db.select({ vendor: vendorRules.vendor }).from(vendorRules).where(eq(vendorRules.match, tx.vendorKey.toLowerCase()));
       await saveVendorChoice(db, txId, { vendor: rule?.vendor ?? "", category, everyFromVendor: p.every === true });
+      return null;
+    }
+    case "link_card_payment": {
+      const [tx] = await db.select({ id: transactions.id }).from(transactions).where(eq(transactions.id, Number(p.txId)));
+      if (!tx) return "That transaction is gone.";
+      await linkCardPlan(db, Number(p.cardId), tx.id);
       return null;
     }
     case "leave_out": {
