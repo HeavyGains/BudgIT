@@ -38,6 +38,9 @@ export type Home = {
     asOf: string;
     highCents: number;
     dueDay: number | null;
+    /** For the payoff timeline: APR in basis points and the usual monthly payment, when set. */
+    aprBps: number | null;
+    payoffMonthlyCents: number | null;
     points: BalancePoint[];
     /** The payment you plan to make, and whether the real one has posted. */
     plan: CardPlan | null;
@@ -194,6 +197,8 @@ export async function loadHome(db: Db, today: string): Promise<Home | null> {
         asOf: now.asOf,
         highCents,
         dueDay: cardAcct.dueDay,
+        aprBps: cardAcct.aprBps,
+        payoffMonthlyCents: cardAcct.payoffMonthlyCents,
         points,
         plan,
         // Checking's worst-case low before the second paycheck, minus the buffer, with the plan in. Negative = below the buffer.

@@ -18,6 +18,10 @@ export const accounts = sqliteTable("accounts", {
   planSetOn: text("plan_set_on"),
   /** The checking payment Jason linked to the plan by hand; 0 = he said the automatic match was wrong. */
   planPaidId: integer("plan_paid_id"),
+  /** Credit card: interest rate in basis points (2499 = 24.99% APR), for the payoff timeline. */
+  aprBps: integer("apr_bps"),
+  /** Credit card: what you usually pay toward it each month, for the payoff timeline. */
+  payoffMonthlyCents: integer("payoff_monthly_cents"),
   archived: integer("archived", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
 });

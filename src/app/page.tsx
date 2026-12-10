@@ -10,6 +10,7 @@ import { refreshVendors } from "@/lib/vendors-db";
 import { syncBank } from "@/lib/sync-db";
 import { linkCardPlanAction, setCardPlan } from "./actions";
 import { BalanceChart } from "./BalanceChart";
+import { CardPayoff } from "./CardPayoff";
 import { CashflowChart, type ChartItem, type ChartPoint } from "./CashflowChart";
 import { addMonths } from "@/lib/recurrence";
 
@@ -207,6 +208,7 @@ export default async function HomePage() {
               )}
 
               <BalanceChart points={card.points} label="owed" compact projection={planOpen && plan.status.kind !== "missed" ? "With your planned payment and any bills on the card." : "Only bills on the card: set a planned payment to see it drop."} />
+              <CardPayoff id={card.id} owedCents={card.cents} aprBps={card.aprBps} monthlyCents={card.payoffMonthlyCents} today={today} />
             <details className="safe-math">
               <summary>How BudgIT got this</summary>
               <dl>
