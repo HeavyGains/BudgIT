@@ -3,7 +3,9 @@ import { categoryHref } from "@/lib/activity-filter";
 import { formatCents } from "@/lib/money";
 import type { GroupBar } from "@/lib/trends";
 import type { BudgetTrends as Trends } from "@/lib/trends-db";
+import type { NwsView } from "@/lib/nws-db";
 import { MonthsCard } from "./MonthsCard";
+import { NwsCard } from "./NwsCard";
 import { TrendSwitch } from "./TrendSwitch";
 
 const pct = (part: number, whole: number) => `${Math.max(0, Math.min(100, whole > 0 ? (part / whole) * 100 : 0)).toFixed(1)}%`;
@@ -14,7 +16,7 @@ const dollars = (cents: number) => formatCents(Math.round(cents / 100) * 100).re
 const dayName = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** Top of the Budget page: this month's pace, then a switch between the biggest movers and each group against its budget. */
-export function BudgetTrends({ trends, budgetCents, groups, view }: { trends: Trends; budgetCents: number; groups: GroupBar[]; view: string }) {
+export function BudgetTrends({ trends, budgetCents, groups, view, nws }: { trends: Trends; budgetCents: number; groups: GroupBar[]; view: string; nws: NwsView }) {
   const { pace, asOf } = trends;
   const ahead = pace.spentCents - pace.usualByCents;
   const scale = Math.max(budgetCents, pace.spentCents, pace.usualByCents);
@@ -96,6 +98,7 @@ export function BudgetTrends({ trends, budgetCents, groups, view }: { trends: Tr
           { key: "movers", label: "Changes", body: moversCard },
           { key: "groups", label: "Groups", body: <GroupsCard groups={groups} months={pace.months} /> },
           { key: "months", label: "Over time", body: <MonthsCard months={trends.months} /> },
+          { key: "nws", label: "Needs/Wants", body: <NwsCard view={nws} /> },
         ]}
       />
     </>

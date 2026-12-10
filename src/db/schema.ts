@@ -225,6 +225,8 @@ export const categories = sqliteTable("categories", {
   builtin: text("builtin").unique(),
   /** The major group it is listed under. */
   groupId: integer("group_id").references(() => categoryGroups.id),
+  /** Spending only: need, want or save (savings and debt), for the Budget page's Needs / Wants / Savings split. Null = not sorted yet. */
+  bucket: text("bucket").$type<"need" | "want" | "save">(),
 });
 
 export type Category = typeof categories.$inferSelect;

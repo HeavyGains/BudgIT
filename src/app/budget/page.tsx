@@ -9,6 +9,7 @@ import { BUDGET_DAYS } from "@/lib/budgets";
 import { budgetLabel, budgetNotes, listBudgets, TRANSFERS, type Budget } from "@/lib/budgets-db";
 import { groupBars, VIEW_COOKIE } from "@/lib/trends";
 import { loadTrends } from "@/lib/trends-db";
+import { loadNws } from "@/lib/nws-db";
 import { listCategories, listGroups } from "@/lib/categories-db";
 import { formatCents } from "@/lib/money";
 import { refreshVendors } from "@/lib/vendors-db";
@@ -66,10 +67,11 @@ export default async function BudgetPage() {
       )
     : [];
   const view = (await cookies()).get(VIEW_COOKIE)?.value ?? "movers";
+  const nws = trends ? await loadNws(db, trends.asOf) : null;
 
   return (
     <Screen title="Budget" intro="Everything each category costs a month: its bills (from Bills) and its everyday budget. Home's forecast uses both.">
-      {trends && list.length > 0 && <BudgetTrends trends={trends} budgetCents={spendBudget} groups={groupSpend} view={view} />}
+      {trends && nws && list.length > 0 && <BudgetTrends trends={trends} budgetCents={spendBudget} groups={groupSpend} view={view} nws={nws} />}
       <section className="card setting">
         <div>
           <h2>

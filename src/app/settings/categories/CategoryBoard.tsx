@@ -7,7 +7,10 @@ import { moveCategory, moveGroup, sameLayout, type CategoryKind, type CategoryLa
 import { formatCents } from "@/lib/money";
 import { remove, removeGroupAction, rename, renameGroupAction, saveLayoutAction } from "./actions";
 
-export type BoardCategory = { id: number; name: string; count: number; cents: number };
+export type BoardCategory = { id: number; name: string; count: number; cents: number; bucket: "need" | "want" | "save" | null };
+
+/** Short tag on each spending category: what it counts as on the Budget page's Needs / Wants / Savings view. */
+const BUCKET_SHORT = { need: "Need", want: "Want", save: "Save" } as const;
 export type BoardGroup = { id: number; name: string; kind: CategoryKind; cats: BoardCategory[] };
 
 type Drag = { type: "cat" | "group"; id: number; start: CategoryLayout };
@@ -293,7 +296,10 @@ export function CategoryBoard({ groups }: { groups: BoardGroup[] }) {
                         <span className="cg-grip" role="button" aria-label={`Drag ${c.name}`} tabIndex={-1} onPointerDown={startDrag("cat", c.id)}>
                           <Grip />
                         </span>
-                        <span className="cg-cat-name">{c.name}</span>
+                        <span className="cg-cat-name">
+                          {c.name}
+                          {group.kind === "spending" && <span className={`cg-bucket cg-bucket--${c.bucket ?? "none"}`}>{c.bucket ? BUCKET_SHORT[c.bucket] : "?"}</span>}
+                        </span>
                         <CategoryLink name={c.name} count={c.count} cents={c.cents} />
                         <button
                           type="button"
@@ -320,6 +326,14 @@ export function CategoryBoard({ groups }: { groups: BoardGroup[] }) {
                                 ) : null;
                               })}
                             </select>
+                            {group.kind === "spending" && (
+                              <select name="bucket" defaultValue={c.bucket ?? ""} aria-label="Need, want or savings">
+                                <option value="need">Need</option>
+                                <option value="want">Want</option>
+                                <option value="save">Savings &amp; debt</option>
+                                <option value="">Not sorted</option>
+                              </select>
+                            )}
                             <button className="button">Save</button>
                           </form>
                           <details>

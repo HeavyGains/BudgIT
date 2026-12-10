@@ -27,7 +27,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
   for (const c of list) {
     const home = groups.find((g) => g.id === c.groupId) ?? groups.find((g) => g.kind === c.kind);
     const t = counts.get(c.name) ?? { count: 0, cents: 0 };
-    home?.cats.push({ id: c.id, name: c.name, count: t.count, cents: t.cents });
+    home?.cats.push({ id: c.id, name: c.name, count: t.count, cents: t.cents, bucket: c.bucket });
   }
 
   return (
