@@ -76,12 +76,18 @@ function lastDay(date: string): number {
 /** Bills this many days late still count (on today); later ones are assumed missed. */
 const LATE_DAYS = 10;
 
-/** Every date a repeat falls on from today to `end`. A late bill lands on today; a late paycheck is not counted on. */
+/**
+ * Every date a repeat falls on from today to `end`. A late bill lands on
+ * today. A late paycheck also lands on today until its next payday comes:
+ * bank sync can run a day or more behind the bank, and a paycheck is never
+ * really skipped, so it stays in the forecast until it shows up.
+ */
 function datesOf(r: Repeat, today: string, end: string): string[] {
   const out: string[] = [];
   let d = r.next;
   if (d < today) {
-    if (r.kind === "bill" && daysBetween(d, today) <= LATE_DAYS) out.push(today);
+    const stillDue = r.kind === "bill" ? daysBetween(d, today) <= LATE_DAYS : stepDate(d, r.cadence, r.anchorDay) > today;
+    if (stillDue) out.push(today);
     for (let i = 0; i < 400 && d < today; i++) d = stepDate(d, r.cadence, r.anchorDay);
   }
   for (let i = 0; i < 400 && d <= end; i++) {

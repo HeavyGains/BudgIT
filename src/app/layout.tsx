@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, Inter } from "next/font/google";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/AppShell";
+import { RefreshOnReturn } from "@/components/RefreshOnReturn";
 import { ServiceWorker } from "@/components/ServiceWorker";
 import { PREFS_BOOT_SCRIPT } from "@/lib/prefs-boot";
 import "./globals.css";
@@ -44,6 +45,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <AppShell>{children}</AppShell>
         <ServiceWorker />
+        <RefreshOnReturn />
       </body>
     </html>
   );

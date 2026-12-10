@@ -19,10 +19,20 @@ describe("forecast", () => {
     expect(f.events.find((e) => e.label === "Rent")?.date).toBe("2027-01-01");
   });
 
-  it("puts a late bill on today but doesn't count on a late paycheck", () => {
+  it("puts a late bill and a late paycheck on today", () => {
     const f = forecast(50000, "2026-12-05", [{ ...power, next: "2026-12-01" }, { ...pay, next: "2026-12-02" }], [], 10);
     expect(f.events[0]).toMatchObject({ date: "2026-12-05", label: "PG&E" });
-    expect(f.events.filter((e) => e.kind === "pay").map((e) => e.date)).toEqual(["2026-12-09"]);
+    expect(f.events.filter((e) => e.kind === "pay").map((e) => e.date)).toEqual(["2026-12-05", "2026-12-09"]);
+  });
+
+  it("stops counting a late paycheck once its next payday comes", () => {
+    const f = forecast(50000, "2026-12-09", [{ ...pay, next: "2026-12-02" }], [], 10);
+    expect(f.events.filter((e) => e.kind === "pay").map((e) => e.date)).toEqual(["2026-12-09", "2026-12-16"]);
+  });
+
+  it("still counts a paycheck a day or two late, on today, since bank sync can lag", () => {
+    const f = forecast(50000, "2026-12-10", [{ ...pay, next: "2026-12-09" }], [], 10);
+    expect(f.events.filter((e) => e.kind === "pay").map((e) => e.date)).toEqual(["2026-12-10", "2026-12-16"]);
   });
 
   it("drops a bill that is long overdue", () => {
