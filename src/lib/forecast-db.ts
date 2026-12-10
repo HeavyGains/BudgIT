@@ -9,6 +9,7 @@ import { dataEnd, listBills } from "./bills-db";
 import { forecast, lowFrom, safeToPay, type Drip, type Forecast, type ForecastEvent, type Repeat, type SafeToPay } from "./forecast";
 import { forecastInputs } from "./expected";
 import { listExpected } from "./expected-db";
+import { loadCardPlan, type CardPlan } from "./card-plan-db";
 import { addDays, cadenceInfo, findSeries, looksStopped, type Charge } from "./recurrence";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
@@ -38,8 +39,8 @@ export type Home = {
     highCents: number;
     dueDay: number | null;
     points: BalancePoint[];
-    /** The payment you plan to make; stale once its date has passed. */
-    plan: { cents: number; on: string; stale: boolean } | null;
+    /** The payment you plan to make, and whether the real one has posted. */
+    plan: CardPlan | null;
     roomAfterPlanCents: number | null;
     lowAfterPlanOn: string | null;
     afterPlanUntil: string | null;
@@ -157,10 +158,12 @@ export async function loadHome(db: Db, today: string): Promise<Home | null> {
   // The card is for occasional big purchases, so no steady card spending is
   // forecast: only bills charged to it and the payment you plan to make.
   const cardAcct = open.find((a) => a.kind === "credit_card");
-  const hasPlan = cardAcct?.planCents && cardAcct.planOn;
-  const plan = hasPlan ? { cents: cardAcct.planCents!, on: cardAcct.planOn!, stale: cardAcct.planOn! < today } : null;
+  const plan = cardAcct ? await loadCardPlan(db, cardAcct, checkingAcct.id, today) : null;
+  // Once the real payment posts to checking it's in the balance, so the plan stops counting.
+  // Past its day but not posted yet, it still comes out (today).
+  const planDate = plan?.status.kind === "upcoming" ? plan.on : plan?.status.kind === "waiting" ? today : null;
   const planEvent: ForecastEvent[] =
-    plan && !plan.stale ? [{ date: plan.on, label: "Card payment (planned)", cents: -plan.cents, lowCents: -plan.cents, highCents: -plan.cents, kind: "bill" }] : [];
+    plan && planDate ? [{ date: planDate, label: "Card payment (planned)", cents: -plan.cents, lowCents: -plan.cents, highCents: -plan.cents, kind: "bill" }] : [];
 
   const buffer = checkingAcct.bufferCents ?? 0;
   // Safe to pay leaves the planned payment out: it's what the plan should fit under.
@@ -176,10 +179,14 @@ export async function loadHome(db: Db, today: string): Promise<Home | null> {
       const points = balanceSeries(await accountRows(db, cardAcct.id, true), today, {
         // Card files carry no running balance BudgIT can trust, so work it out from the latest saved one.
         anchor: { date: now.asOf, cents: now.balanceCents },
-        steps: [...cardBills.map((b) => ({ date: b.date, cents: -b.cents, label: b.label })), ...planEvent.map((e) => ({ date: e.date, cents: e.cents, label: e.label }))],
+        steps: [
+          ...cardBills.map((b) => ({ date: b.date, cents: -b.cents, label: b.label })),
+          // The card's own balance may already have it before checking does.
+          ...(plan?.cardHasIt ? [] : planEvent.map((e) => ({ date: e.date, cents: e.cents, label: e.label }))),
+        ],
         horizon: 90,
       });
-      const afterPlan = plan && !plan.stale ? lowFrom(f, plan.on) : null;
+      const afterPlan = planDate ? lowFrom(f, planDate) : null;
       card = {
         id: cardAcct.id,
         name: cardAcct.name,

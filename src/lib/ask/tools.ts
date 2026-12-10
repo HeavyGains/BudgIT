@@ -9,6 +9,7 @@ import { budgetLabel, budgetNotes, listBudgets, TRANSFERS, TRANSFERS_LABEL } fro
 import { listCategories, listGroups } from "../categories-db";
 import { isDate, nextDate, whenText } from "../expected";
 import { listExpected } from "../expected-db";
+import { loadCardPlan } from "../card-plan-db";
 import { cadenceInfo } from "../recurrence";
 import { inCategory, splitsFor } from "../splits-db";
 import { cleanCategoryName } from "../categories";
@@ -159,6 +160,12 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "propose_link_card_payment",
+    description:
+      "Propose marking a checking transaction as the card payment Jason planned on Home (card_plan in get_setup), when BudgIT didn't match it by itself. Once applied, the forecast stops counting the plan because the payment is already in the checking balance.",
+    input_schema: { type: "object", properties: { transaction_id: { type: "integer" }, why }, required: ["transaction_id", "why"] },
+  },
+  {
     name: "propose_leave_out",
     description:
       "Propose leaving a one-off charge out of its category's suggested budget (it stays in history; it just doesn't raise the average). Never for Zelle or payments to people: those are real spending.",
@@ -204,8 +211,24 @@ async function getSetup(db: Db) {
       note: notes.get(key) ?? null,
     };
   };
+  const card = accts.find((a) => a.kind === "credit_card");
+  const checking = accts.find((a) => a.kind === "checking");
+  const plan = card && checking ? await loadCardPlan(db, card, checking.id, today) : null;
   return {
     today,
+    card_plan: plan && {
+      amount: dollars(plan.cents),
+      date: plan.on,
+      status: plan.status.kind,
+      status_means: {
+        paid: "matched to a posted checking payment; the forecast no longer counts it",
+        upcoming: "still ahead; the forecast takes it out on its date",
+        waiting: "its date passed and no matching payment posted to checking yet; the forecast takes it out today",
+        missed: "more than 5 days past with no matching payment; the forecast stopped counting it",
+      }[plan.status.kind],
+      paid_by: plan.status.kind === "paid" ? { transaction_id: plan.status.tx.id, date: plan.status.tx.date, amount: dollars(plan.status.tx.cents), description: plan.status.tx.description } : null,
+      possible_payments: plan.choices.map((c) => ({ transaction_id: c.id, date: c.date, amount: dollars(c.cents), description: c.description })),
+    },
     data_from: first?.d ?? null,
     data_to: end,
     accounts: accts.map((a) => ({ name: a.name, kind: a.kind })),
@@ -451,6 +474,20 @@ async function check(db: Db, name: string, input: Input): Promise<ProposalInput 
         kind: "recategorize",
         payload: { txId: tx.id, category: c.name, every },
         summary: every ? `Every charge from ${who} goes to ${c.name}` : `${who} on ${tx.postedOn} ($${dollars(-tx.amountCents)}) goes to ${c.name}`,
+      };
+    }
+    case "propose_link_card_payment": {
+      const id = int(input.transaction_id);
+      const [card] = await db.select().from(accounts).where(and(eq(accounts.kind, "credit_card"), eq(accounts.archived, false)));
+      if (!card?.planCents || !card.planOn) return "There is no planned card payment on Home to link.";
+      const [tx] = id === null ? [] : await db.select().from(transactions).innerJoin(accounts, eq(accounts.id, transactions.accountId)).where(eq(transactions.id, id));
+      if (!tx) return "There is no transaction with that id.";
+      if (tx.accounts.kind !== "checking" || tx.transactions.amountCents >= 0) return "Link the money going out of checking, not the card's side.";
+      const t = tx.transactions;
+      return {
+        kind: "link_card_payment",
+        payload: { cardId: card.id, txId: t.id },
+        summary: `${t.vendor ?? t.description} on ${t.postedOn} ($${dollars(-t.amountCents)}) is your planned $${dollars(card.planCents)} card payment`,
       };
     }
     case "propose_leave_out": {

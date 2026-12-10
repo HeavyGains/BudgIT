@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
 import { accounts } from "@/db/schema";
 import { localToday } from "@/lib/bills";
+import { linkCardPlan } from "@/lib/card-plan-db";
 import { dismissInsight } from "@/lib/insights-db";
 import { parseCents } from "@/lib/money";
 
@@ -17,8 +18,18 @@ export async function setCardPlan(form: FormData) {
   const cents = parseCents(String(form.get("amount") ?? ""));
   const on = String(form.get("on") ?? "");
   const date = /^\d{4}-\d{2}-\d{2}$/.test(on) && on >= localToday() ? on : localToday();
-  const plan = clear || cents === null || cents <= 0 ? { planCents: null, planOn: null } : { planCents: cents, planOn: date };
+  // A new plan starts unmatched; only payments from today on can match it.
+  const plan = clear || cents === null || cents <= 0 ? { planCents: null, planOn: null, planSetOn: null, planPaidId: null } : { planCents: cents, planOn: date, planSetOn: localToday(), planPaidId: null };
   await db.update(accounts).set(plan).where(and(eq(accounts.id, id), eq(accounts.kind, "credit_card")));
+  revalidatePath("/");
+}
+
+/** Links a checking payment to the planned card payment by hand ("That's it"), or 0 for "Not it". */
+export async function linkCardPlanAction(form: FormData) {
+  const card = Number(form.get("account"));
+  const tx = Number(form.get("tx"));
+  if (!Number.isInteger(card) || !Number.isInteger(tx) || tx < 0) return;
+  await linkCardPlan(await getDb(), card, tx);
   revalidatePath("/");
 }
 

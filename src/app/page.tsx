@@ -8,7 +8,7 @@ import { loadInsights } from "@/lib/insights-db";
 import { Insights } from "./Insights";
 import { refreshVendors } from "@/lib/vendors-db";
 import { syncBank } from "@/lib/sync-db";
-import { setCardPlan } from "./actions";
+import { linkCardPlanAction, setCardPlan } from "./actions";
 import { BalanceChart } from "./BalanceChart";
 import { CashflowChart, type ChartItem, type ChartPoint } from "./CashflowChart";
 import { addMonths } from "@/lib/recurrence";
@@ -71,6 +71,8 @@ export default async function HomePage() {
   const payable = owed === null ? safe.cents : Math.min(safe.cents, owed);
   const spare = safe.cents - payable;
   const plan = card?.plan ?? null;
+  // A plan still waiting on its payment; once paid, the form is ready for the next one.
+  const planOpen = plan !== null && plan.status.kind !== "paid";
   // Card payments go in round chunks: suggest the safe amount rounded down to $100, unless it clears the card.
   const suggested = owed !== null && payable >= owed ? payable : payable >= 10000 ? Math.floor(payable / 10000) * 10000 : payable;
 
@@ -139,33 +141,72 @@ export default async function HomePage() {
                   <input type="hidden" name="account" value={card.id} />
                   <label>
                     <span className="muted">Plan</span>
-                    <input name="amount" inputMode="decimal" aria-label="Planned payment" defaultValue={plan ? (plan.cents / 100).toFixed(2) : ""} placeholder={(suggested / 100).toFixed(2)} />
+                    <input name="amount" inputMode="decimal" aria-label="Planned payment" defaultValue={planOpen ? (plan.cents / 100).toFixed(2) : ""} placeholder={(suggested / 100).toFixed(2)} />
                   </label>
-                  <input name="on" type="date" aria-label="Payment date" min={today} defaultValue={plan && !plan.stale ? plan.on : today} />
-                  <button className="button button--primary">{plan ? "Update" : "Forecast"}</button>
-                  {plan && (
+                  <input name="on" type="date" aria-label="Payment date" min={today} defaultValue={plan?.status.kind === "upcoming" ? plan.on : today} />
+                  <button className="button button--primary">{planOpen ? "Update" : "Forecast"}</button>
+                  {planOpen && (
                     <button className="button button--quiet" name="clear" value="1">
                       Clear
                     </button>
                   )}
                 </form>
               </div>
-              {plan && plan.stale && (
-                <p className="warn card-note">
-                  Your planned {formatCents(plan.cents)} on {shortDate(plan.on, today)} has passed. Import your latest CSV, then set the next one.
+              {plan?.status.kind === "paid" && (
+                <div className="card-note plan-paid">
+                  <span>
+                    ✓ Paid {formatCents(-plan.status.tx.cents)} on {shortDate(plan.status.tx.date, today)} ({plan.status.tx.vendor ?? plan.status.tx.description}), matching your {formatCents(plan.cents)} plan
+                     for {shortDate(plan.on, today)}. It&apos;s already in your checking balance, so the forecast stops counting the plan.
+                  </span>
+                  <form action={linkCardPlanAction}>
+                    <input type="hidden" name="account" value={card.id} />
+                    <button className="button button--quiet" name="tx" value="0">
+                      Not this one
+                    </button>
+                  </form>
+                </div>
+              )}
+              {plan?.status.kind === "waiting" && (
+                <p className="card-note muted">
+                  Your planned {formatCents(plan.cents)} on {shortDate(plan.on, today)} hasn&apos;t shown up in checking yet, so the forecast still takes it out today.
                 </p>
               )}
-              {plan && !plan.stale && (
+              {plan?.status.kind === "missed" && (
+                <p className="warn card-note">
+                  Your planned {formatCents(plan.cents)} on {shortDate(plan.on, today)} never showed up in checking, so the forecast stopped counting it. Set the next one above.
+                </p>
+              )}
+              {plan?.status.kind === "upcoming" && (
                 <p className={`card-note ${card.roomAfterPlanCents !== null && card.roomAfterPlanCents < 0 ? "warn" : "muted"}`}>
-                  After {shortDate(plan.on, today)} the card owes {formatCents(Math.max(0, card.cents - plan.cents))}
+                  After {shortDate(plan.on, today)} the card owes {formatCents(Math.max(0, card.cents - (plan.cardHasIt ? 0 : plan.cents)))}
                   {card.roomAfterPlanCents !== null &&
                     (card.roomAfterPlanCents >= 0
                       ? `; checking stays ${formatCents(card.roomAfterPlanCents)} above your buffer through ${shortDate(card.afterPlanUntil!, today)}.`
                       : `; checking could dip ${formatCents(-card.roomAfterPlanCents)} below your buffer around ${shortDate(card.lowAfterPlanOn!, today)}.`)}
                 </p>
               )}
+              {plan && plan.choices.length > 0 && (
+                <div className="card-note plan-choices">
+                  <p className="muted">{plan.status.kind === "upcoming" ? "Already paid it? Pick the payment:" : "Is your payment one of these?"}</p>
+                  <ul>
+                    {plan.choices.map((c) => (
+                      <li key={c.id}>
+                        <span>
+                          {c.vendor ?? c.description} · {shortDate(c.date, today)} · <span className="amount amount--out">{formatCents(-c.cents)}</span>
+                        </span>
+                        <form action={linkCardPlanAction}>
+                          <input type="hidden" name="account" value={card.id} />
+                          <button className="button button--quiet" name="tx" value={c.id}>
+                            That&apos;s it
+                          </button>
+                        </form>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
-              <BalanceChart points={card.points} label="owed" compact projection={plan && !plan.stale ? "With your planned payment and any bills on the card." : "Only bills on the card: set a planned payment to see it drop."} />
+              <BalanceChart points={card.points} label="owed" compact projection={planOpen && plan.status.kind !== "missed" ? "With your planned payment and any bills on the card." : "Only bills on the card: set a planned payment to see it drop."} />
             <details className="safe-math">
               <summary>How BudgIT got this</summary>
               <dl>
