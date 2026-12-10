@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
+import { categories } from "@/db/schema";
 import {
   addCategory,
   addGroup,
@@ -39,6 +41,14 @@ export async function rename(form: FormData) {
   const db = await getDb();
   const id = idOf(form);
   const problem = (await renameCategory(db, id, name)) ?? (idOf(form, "group") ? await moveCategoryToGroup(db, id, idOf(form, "group")) : null);
+  if (!problem && form.has("bucket")) {
+    const b = String(form.get("bucket"));
+    await db
+      .update(categories)
+      .set({ bucket: b === "need" || b === "want" || b === "save" ? b : null })
+      .where(and(eq(categories.id, id), eq(categories.kind, "spending")));
+    revalidatePath("/budget");
+  }
   done(problem, `Saved ${name.trim()}.`);
 }
 

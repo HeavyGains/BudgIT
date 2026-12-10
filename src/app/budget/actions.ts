@@ -8,6 +8,7 @@ import { saveVendorChoice } from "@/lib/vendors-db";
 import { vendorRules, transactions } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { parseCents } from "@/lib/money";
+import { saveTargets } from "@/lib/nws-db";
 
 function done() {
   revalidatePath("/budget");
@@ -61,4 +62,13 @@ export async function setNote(_prev: NoteState, form: FormData): Promise<NoteSta
   await saveBudgetNote(await getDb(), String(form.get("category") ?? ""), note);
   revalidatePath("/budget");
   return { saved: Date.now(), note };
+}
+
+/** Needs / Wants / Savings targets as whole percents of take-home pay; they must add up to 100. */
+export async function setNwsTargets(form: FormData) {
+  const n = (k: string) => Number(String(form.get(k) ?? "").trim());
+  const t = { need: n("need"), want: n("want"), save: n("save") };
+  if (![t.need, t.want, t.save].every((v) => Number.isInteger(v) && v >= 0 && v <= 100) || t.need + t.want + t.save !== 100) return;
+  await saveTargets(await getDb(), t);
+  revalidatePath("/budget");
 }
