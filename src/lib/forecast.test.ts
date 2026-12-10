@@ -25,6 +25,11 @@ describe("forecast", () => {
     expect(f.events.filter((e) => e.kind === "pay").map((e) => e.date)).toEqual(["2026-12-09"]);
   });
 
+  it("still counts a paycheck a day or two late, on today, since bank sync can lag", () => {
+    const f = forecast(50000, "2026-12-10", [{ ...pay, next: "2026-12-09" }], [], 10);
+    expect(f.events.filter((e) => e.kind === "pay").map((e) => e.date)).toEqual(["2026-12-10", "2026-12-16"]);
+  });
+
   it("drops a bill that is long overdue", () => {
     const f = forecast(50000, "2026-12-05", [{ ...power, next: "2026-11-12" }], [], 5);
     expect(f.events).toHaveLength(0);
