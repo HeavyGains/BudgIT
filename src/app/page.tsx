@@ -5,6 +5,7 @@ import { loadHome } from "@/lib/forecast-db";
 import { formatCents } from "@/lib/money";
 import { refreshBills } from "@/lib/bills-db";
 import { loadInsights } from "@/lib/insights-db";
+import { reviewCount } from "@/lib/review-db";
 import { Insights } from "./Insights";
 import { refreshVendors } from "@/lib/vendors-db";
 import { syncBank } from "@/lib/sync-db";
@@ -23,7 +24,7 @@ export default async function HomePage() {
   await refreshVendors(db);
   await refreshBills(db);
   const today = localToday();
-  const [home, insights] = await Promise.all([loadHome(db, today), loadInsights(db)]);
+  const [home, insights, toReview] = await Promise.all([loadHome(db, today), loadInsights(db), reviewCount(db)]);
 
   if (!home) {
     return (
@@ -89,6 +90,14 @@ export default async function HomePage() {
         </section>
 
         <div className="home-side">
+          {toReview > 0 && (
+            <Link href="/review" className="card home-review">
+              <p>
+                <strong>{toReview}</strong> new {toReview === 1 ? "charge" : "charges"} to review
+              </p>
+              <span aria-hidden="true">›</span>
+            </Link>
+          )}
           <Insights items={insights} />
           {!card && (
             <section className="card safe-card" aria-labelledby="safe-title">

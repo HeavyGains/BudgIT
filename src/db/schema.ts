@@ -122,6 +122,8 @@ export const transactions = sqliteTable(
     category: text("category"),
     /** True when you picked a category for just this row, so rules leave it alone. */
     categoryByUser: integer("category_by_user", { mode: "boolean" }).notNull().default(false),
+    /** False for a newly synced row until you check it in Review. Rows from before Review existed start checked. */
+    reviewed: integer("reviewed", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
   },
   (t) => [
