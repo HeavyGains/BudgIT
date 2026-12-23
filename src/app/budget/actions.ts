@@ -8,6 +8,7 @@ import { saveVendorChoice } from "@/lib/vendors-db";
 import { vendorRules, transactions } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { parseCents } from "@/lib/money";
+import { setUnforeseen } from "@/lib/actuals-db";
 import { saveTargets } from "@/lib/nws-db";
 
 function done() {
@@ -70,5 +71,16 @@ export async function setNwsTargets(form: FormData) {
   const t = { need: n("need"), want: n("want"), save: n("save") };
   if (![t.need, t.want, t.save].every((v) => Number.isInteger(v) && v >= 0 && v <= 100) || t.need + t.want + t.save !== 100) return;
   await saveTargets(await getDb(), t);
+  revalidatePath("/budget");
+}
+
+/** Tags a forecast miss "unforeseen" (a one-off nobody could plan for), or takes the tag off. */
+export async function tagMiss(form: FormData) {
+  const month = String(form.get("month") ?? "");
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
+  const db = await getDb();
+  const category = String(form.get("category") ?? "");
+  if (category && !(await isCategory(db, category))) return;
+  await setUnforeseen(db, month, category || null, form.get("on") === "1");
   revalidatePath("/budget");
 }
