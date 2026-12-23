@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { getDb } from "@/db";
 import { aiUsage, chats, proposals, type ProposalRow } from "@/db/schema";
-import { AiError, aiConfigured, monthSpend, monthlyCap } from "../ai";
+import { AiError, aiConfigured, apiFailure, monthSpend, monthlyCap } from "../ai";
 import { cachedCostMicros } from "../ai-cost";
 import { localToday } from "../bills";
 import { runTool, TOOLS } from "./tools";
@@ -123,7 +123,7 @@ export async function sendMessage(db: Db, chatId: number | null, text: string): 
         response = await client.beta.messages.create({
           model: CHAT_MODEL,
           max_tokens: 16000,
-          betas: ["server-side-fallback-2026-07-01"],
+          betas: ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"],
           fallbacks: "default",
           cache_control: { type: "ephemeral" },
           system: SYSTEM,
@@ -131,13 +131,13 @@ export async function sendMessage(db: Db, chatId: number | null, text: string): 
           // On the last round, no more tools: answer with what is known.
           ...(last ? { tool_choice: { type: "none" as const } } : {}),
           output_config: { effort: "medium" },
+          // A saved chat holds thinking tied to the SYSTEM and TOOLS it was written under. After a
+          // BudgIT update changes either, drop that old thinking instead of failing with a 400.
+          thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
           messages,
         });
       } catch (error) {
-        if (error instanceof Anthropic.AuthenticationError) throw new AiError("Anthropic did not accept the API key in .env.local.");
-        if (error instanceof Anthropic.RateLimitError) throw new AiError("Anthropic is busy right now. Try again in a minute.");
-        if (error instanceof Anthropic.APIError) throw new AiError(`Anthropic returned an error (${error.status ?? "no status"}).`);
-        throw new AiError("Could not reach Anthropic. Check the internet connection.");
+        throw apiFailure(error);
       }
       const u = response.usage;
       const cost = cachedCostMicros(response.model, {
