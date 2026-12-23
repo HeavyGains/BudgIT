@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { AccountKind } from "@/lib/accounts";
 
 export const accounts = sqliteTable("accounts", {
@@ -433,3 +433,46 @@ export const proposals = sqliteTable(
 );
 
 export type ProposalRow = typeof proposals.$inferSelect;
+
+/** A month whose forecast was saved near its 1st, so the real numbers can be compared with it later. */
+export const forecastMonths = sqliteTable("forecast_months", {
+  /** "2027-01". */
+  month: text("month").primaryKey(),
+  /** The day it was saved. */
+  takenOn: text("taken_on").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+});
+
+/** One expected amount in a saved month: a bill on a date, a category's everyday budget, a paycheck. Never changed after it is saved, except to follow a category rename. */
+export const forecastLines = sqliteTable(
+  "forecast_lines",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    month: text("month")
+      .notNull()
+      .references(() => forecastMonths.month, { onDelete: "cascade" }),
+    /** transfer: money moved out of checking to cash or savings, which is not spending. */
+    kind: text("kind").$type<"bill" | "everyday" | "planned" | "pay" | "transfer">().notNull(),
+    label: text("label").notNull(),
+    /** Spending category, or null for Uncategorized (and for pay and transfers). */
+    category: text("category"),
+    /** The day it was expected; null when it is spread over the month. */
+    on: text("on"),
+    /** Positive cents. */
+    cents: integer("cents").notNull(),
+  },
+  (t) => [index("forecast_lines_month").on(t.month)],
+);
+
+export type ForecastLineRow = typeof forecastLines.$inferSelect;
+
+/** A forecast miss you tagged "unforeseen", like a car repair: one-off, so tuning the forecast should skip it. */
+export const unforeseen = sqliteTable(
+  "unforeseen",
+  {
+    month: text("month").notNull(),
+    /** The category's name; follows a rename. "" = Uncategorized. */
+    category: text("category").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.month, t.category] })],
+);

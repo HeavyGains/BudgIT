@@ -75,7 +75,7 @@ async function latestBalance(db: Db, accountId: number) {
 }
 
 /** Paychecks and other steady deposits into checking, found the same way bills are. */
-async function paychecks(db: Db, accountId: number, asOf: string): Promise<Repeat[]> {
+export async function paychecks(db: Db, accountId: number, asOf: string): Promise<Repeat[]> {
   const rows = await db
     .select({ id: transactions.id, date: transactions.postedOn, cents: transactions.amountCents, vendorKey: transactions.vendorKey, vendor: transactions.vendor })
     .from(transactions)
