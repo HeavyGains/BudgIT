@@ -5,6 +5,7 @@ import { Screen } from "@/components/Screen";
 import { getDb } from "@/db";
 import { aiConfigured, monthlyCap, monthSpend } from "@/lib/ai";
 import { formatMicros } from "@/lib/ai-cost";
+import { isConnected } from "@/lib/simplefin-db";
 import { saveCap } from "./actions";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const db = await getDb();
+  const bankConnected = await isConnected(db);
   const [spend, cap] = await Promise.all([monthSpend(db), monthlyCap(db)]);
   return (
     <Screen title="Settings">
@@ -52,7 +54,7 @@ export default async function SettingsPage() {
           <p className="muted">Bring transactions in from your bank automatically through SimpleFIN, instead of CSV files.</p>
         </div>
         <Link href="/settings/bank-sync" className="button">
-          Set up bank sync
+          {bankConnected ? "Sync now" : "Set up bank sync"}
         </Link>
       </section>
       <section className="card setting">
