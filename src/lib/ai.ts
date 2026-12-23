@@ -39,6 +39,21 @@ export async function monthSpend(db: Db): Promise<{ micros: number; calls: numbe
 
 export class AiError extends Error {}
 
+/** A failed Claude call in plain words, with Anthropic's own reason when BudgIT has no better one. */
+export function apiFailure(error: unknown): AiError {
+  console.error("Claude call failed", error);
+  if (error instanceof Anthropic.AuthenticationError) return new AiError("Anthropic did not accept the API key in .env.local.");
+  if (error instanceof Anthropic.RateLimitError) return new AiError("Anthropic is busy right now. Try again in a minute.");
+  // Connection errors are APIErrors too, but without a status.
+  if (error instanceof Anthropic.APIError && error.status) {
+    const body = error.error as { error?: { message?: unknown } } | undefined;
+    const reason = typeof body?.error?.message === "string" ? body.error.message : "";
+    if (error.type === "billing_error" || /credit balance/i.test(reason)) return new AiError("Your Anthropic account is out of credit. Add some at console.anthropic.com under Billing.");
+    return new AiError(`Anthropic returned an error (${error.status})${reason ? `: ${reason.slice(0, 300)}` : "."}`);
+  }
+  return new AiError("Could not reach Anthropic. Check the internet connection.");
+}
+
 /**
  * One structured-output call to Claude. Checks the monthly cap first and
  * records the tokens and cost of every call that ran, even one whose
@@ -64,10 +79,7 @@ export async function askJson(
       messages: [{ role: "user", content: req.prompt }],
     });
   } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError) throw new AiError("Anthropic did not accept the API key in .env.local.");
-    if (error instanceof Anthropic.RateLimitError) throw new AiError("Anthropic is busy right now. Try again in a minute.");
-    if (error instanceof Anthropic.APIError) throw new AiError(`Anthropic returned an error (${error.status ?? "no status"}).`);
-    throw new AiError("Could not reach Anthropic. Check the internet connection.");
+    throw apiFailure(error);
   }
 
   const { input_tokens, output_tokens } = response.usage;
