@@ -74,22 +74,28 @@ async function latestBalance(db: Db, accountId: number) {
   return { now: rows[0] ?? null, highCents: Math.max(0, ...rows.map((r) => r.balanceCents)) };
 }
 
-/** Paychecks and other steady deposits into checking, found the same way bills are. */
-async function paychecks(db: Db, accountId: number, asOf: string): Promise<Repeat[]> {
-  const rows = await db
+/** A deposit as paycheck detection sees it. */
+export type Deposit = { id: number; date: string; cents: number; vendorKey: string | null; vendor: string | null };
+
+export async function deposits(db: Db, accountId: number): Promise<Deposit[]> {
+  return db
     .select({ id: transactions.id, date: transactions.postedOn, cents: transactions.amountCents, vendorKey: transactions.vendorKey, vendor: transactions.vendor })
     .from(transactions)
     .where(and(eq(transactions.accountId, accountId), sql`${transactions.amountCents} > 0`, sql`${transactions.vendorKey} is not null`, notTransfer));
+}
+
+/** Paychecks and other steady deposits into checking, found the same way bills are. match is the vendorKey, lowercased. */
+export function findPaychecks(rows: Deposit[], asOf: string): (Repeat & { match: string })[] {
   const byVendor = new Map<string, typeof rows>();
   for (const r of rows) byVendor.set(r.vendorKey!.toLowerCase(), [...(byVendor.get(r.vendorKey!.toLowerCase()) ?? []), r]);
-  const out: Repeat[] = [];
-  for (const list of byVendor.values()) {
+  const out: (Repeat & { match: string })[] = [];
+  for (const [match, list] of byVendor) {
     const charges: Charge[] = list.map((r) => ({ id: r.id, date: r.date, cents: r.cents }));
     for (const s of findSeries(charges)) {
       // Pay that moves week to week reads as "low" confidence for a bill; a long run is still a paycheck.
       if (s.charges.length < 4 || cadenceInfo(s.cadence).days > 32 || looksStopped(s.nextDate, s.cadence, asOf)) continue;
       const last = list.find((r) => r.id === s.charges[s.charges.length - 1].id)!;
-      out.push({ label: last.vendor ?? last.vendorKey!, cadence: s.cadence, anchorDay: s.anchorDay, next: s.nextDate, cents: s.typicalCents, lowCents: s.lowCents, highCents: s.highCents, kind: "pay" });
+      out.push({ match, label: last.vendor ?? last.vendorKey!, cadence: s.cadence, anchorDay: s.anchorDay, next: s.nextDate, cents: s.typicalCents, lowCents: s.lowCents, highCents: s.highCents, kind: "pay" });
     }
   }
   return out;
@@ -136,7 +142,7 @@ export async function loadHome(db: Db, today: string): Promise<Home | null> {
   const txAccount = new Map(
     lastTx.length ? (await db.select({ id: transactions.id, a: transactions.accountId }).from(transactions).where(inArray(transactions.id, lastTx))).map((t) => [t.id, t.a]) : [],
   );
-  const repeats: Repeat[] = await paychecks(db, checkingAcct.id, end);
+  const repeats: Repeat[] = findPaychecks(await deposits(db, checkingAcct.id), end);
   const onCard: typeof bills = [];
   const cardRepeats: Repeat[] = [];
   for (const b of bills) {

@@ -8,6 +8,7 @@ import { saveVendorChoice } from "@/lib/vendors-db";
 import { vendorRules, transactions } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { parseCents } from "@/lib/money";
+import { setUnforeseen } from "@/lib/actuals-db";
 import { saveTargets } from "@/lib/nws-db";
 
 function done() {
@@ -70,5 +71,13 @@ export async function setNwsTargets(form: FormData) {
   const t = { need: n("need"), want: n("want"), save: n("save") };
   if (![t.need, t.want, t.save].every((v) => Number.isInteger(v) && v >= 0 && v <= 100) || t.need + t.want + t.save !== 100) return;
   await saveTargets(await getDb(), t);
+  revalidatePath("/budget");
+}
+
+/** Tags a charge as "unforeseen" (a one-off nobody could plan for), or takes the tag off. */
+export async function tagUnforeseen(form: FormData) {
+  const tx = Number(form.get("tx"));
+  if (!Number.isInteger(tx) || tx <= 0) return;
+  await setUnforeseen(await getDb(), tx, form.get("on") === "1");
   revalidatePath("/budget");
 }

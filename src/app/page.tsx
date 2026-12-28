@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getDb } from "@/db";
 import { localToday, shortDate } from "@/lib/bills";
 import { loadHome } from "@/lib/forecast-db";
+import { saveMonthForecast } from "@/lib/actuals-db";
 import { formatCents } from "@/lib/money";
 import { refreshBills } from "@/lib/bills-db";
 import { loadInsights } from "@/lib/insights-db";
@@ -24,6 +25,7 @@ export default async function HomePage() {
   await refreshVendors(db);
   await refreshBills(db);
   const today = localToday();
+  await saveMonthForecast(db, today);
   const [home, insights, toReview] = await Promise.all([loadHome(db, today), loadInsights(db), reviewCount(db)]);
 
   if (!home) {

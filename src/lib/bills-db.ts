@@ -9,7 +9,7 @@ import { splitsFor } from "./splits-db";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
-type Found = Series & { match: string; vendor: string; category: string | null; active: boolean };
+export type Found = Series & { match: string; vendor: string; category: string | null; active: boolean };
 
 /** The last day there is imported data for: "stopped" is judged against it, not today. */
 export async function dataEnd(db: Db): Promise<string | null> {
@@ -17,9 +17,12 @@ export async function dataEnd(db: Db): Promise<string | null> {
   return row?.d ?? null;
 }
 
-/** Every bill in your spending history, active or seemingly stopped. */
-async function detect(db: Db, asOf: string): Promise<Found[]> {
-  const rows = await db
+/** A charge as bill detection sees it. */
+export type BillCharge = { id: number; date: string; amountCents: number; vendorKey: string | null; vendor: string | null; category: string | null };
+
+/** Every charge a bill could be found in: money out with a known vendor, transfers left out. */
+export async function billCharges(db: Db): Promise<BillCharge[]> {
+  return db
     .select({
       id: transactions.id,
       date: transactions.postedOn,
@@ -30,6 +33,10 @@ async function detect(db: Db, asOf: string): Promise<Found[]> {
     })
     .from(transactions)
     .where(and(sql`${transactions.amountCents} < 0`, sql`${transactions.vendorKey} is not null`, sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`));
+}
+
+/** Every bill in these charges, active or seemingly stopped as of a day. */
+export function findBills(rows: BillCharge[], asOf: string): Found[] {
   const byVendor = new Map<string, typeof rows>();
   for (const r of rows) {
     const key = r.vendorKey!.toLowerCase();
@@ -49,6 +56,12 @@ async function detect(db: Db, asOf: string): Promise<Found[]> {
       found.push({ ...s, match, vendor: latest.vendor ?? latest.vendorKey ?? match, category: latest.category, active });
     }
   }
+  return found;
+}
+
+/** Every bill in your spending history, active or seemingly stopped. */
+async function detect(db: Db, asOf: string): Promise<Found[]> {
+  const found = findBills(await billCharges(db), asOf);
   // A split bill (USAA's auto and renters halves) shows the split's categories.
   const splits = await splitsFor(db, found.map((f) => f.charges[f.charges.length - 1].id));
   for (const f of found) {
@@ -73,7 +86,7 @@ function idList(text: string): number[] {
 const ids = (row: BillRow) => idList(row.txIds);
 
 /** The saved bill a found series is, if any: one sharing charges, else the same cadence at a similar amount. */
-function pickRow(f: Found, rows: BillRow[]): BillRow | undefined {
+export function pickRow(f: Found, rows: BillRow[]): BillRow | undefined {
   const mine = new Set(f.charges.map((c) => c.id));
   const shared = rows.find((r) => ids(r).some((id) => mine.has(id)));
   if (shared) return shared;

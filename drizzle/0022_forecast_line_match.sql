@@ -1,0 +1,1 @@
+ALTER TABLE `forecast_lines` ADD `match` text;

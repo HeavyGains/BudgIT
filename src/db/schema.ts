@@ -124,6 +124,8 @@ export const transactions = sqliteTable(
     categoryByUser: integer("category_by_user", { mode: "boolean" }).notNull().default(false),
     /** False for a newly synced row until you check it in Review. Rows from before Review existed start checked. */
     reviewed: integer("reviewed", { mode: "boolean" }).notNull().default(false),
+    /** You tagged it as a one-off nobody could plan for, like a car repair: left out when a forecast is compared with what happened. */
+    unforeseen: integer("unforeseen", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
   },
   (t) => [
@@ -433,3 +435,36 @@ export const proposals = sqliteTable(
 );
 
 export type ProposalRow = typeof proposals.$inferSelect;
+
+/** A month whose checking forecast was saved in its first days, so later budget changes don't rewrite what was predicted. */
+export const forecastMonths = sqliteTable("forecast_months", {
+  /** "2027-01". */
+  month: text("month").primaryKey(),
+  /** The day it was saved. */
+  takenOn: text("taken_on").notNull(),
+  createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+});
+
+/** One thing a saved forecast expected to move checking: a bill or paycheck on a date, or a category's everyday budget. Only a category rename changes it later. */
+export const forecastLines = sqliteTable(
+  "forecast_lines",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    month: text("month")
+      .notNull()
+      .references(() => forecastMonths.month, { onDelete: "cascade" }),
+    kind: text("kind").$type<"bill" | "pay" | "card" | "everyday">().notNull(),
+    label: text("label").notNull(),
+    /** Bills and pay: the vendorKey, lowercased, that the real transaction will have. */
+    match: text("match"),
+    /** Everyday: the budget's category, or null for Uncategorized. */
+    category: text("category"),
+    /** The day it was expected; null when it is spread evenly over the month. */
+    on: text("on"),
+    /** Signed: money out of checking is negative. */
+    cents: integer("cents").notNull(),
+  },
+  (t) => [index("forecast_lines_month").on(t.month)],
+);
+
+export type ForecastLineRow = typeof forecastLines.$inferSelect;

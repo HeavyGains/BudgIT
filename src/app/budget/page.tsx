@@ -9,6 +9,7 @@ import { BUDGET_DAYS } from "@/lib/budgets";
 import { budgetLabel, budgetNotes, listBudgets, TRANSFERS, type Budget } from "@/lib/budgets-db";
 import { groupBars, VIEW_COOKIE } from "@/lib/trends";
 import { loadTrends } from "@/lib/trends-db";
+import { loadActuals, saveMonthForecast } from "@/lib/actuals-db";
 import { loadNws } from "@/lib/nws-db";
 import { listCategories, listGroups } from "@/lib/categories-db";
 import { formatCents } from "@/lib/money";
@@ -39,6 +40,7 @@ export default async function BudgetPage() {
   await refreshVendors(db);
   await refreshBills(db);
   const today = localToday();
+  await saveMonthForecast(db, today);
   const [list, groupRows, cats, notes, trends] = await Promise.all([listBudgets(db), listGroups(db), listCategories(db), budgetNotes(db), loadTrends(db)]);
   // Budgets sit under their category's major group; transfers and Uncategorized go last.
   const groupOf = new Map(cats.map((c) => [c.name, c.groupId]));
@@ -67,11 +69,11 @@ export default async function BudgetPage() {
       )
     : [];
   const view = (await cookies()).get(VIEW_COOKIE)?.value ?? "movers";
-  const nws = trends ? await loadNws(db, trends.asOf) : null;
+  const [nws, actuals] = trends ? await Promise.all([loadNws(db, trends.asOf), loadActuals(db)]) : [null, []];
 
   return (
     <Screen title="Budget" intro="Everything each category costs a month: its bills (from Bills) and its everyday budget. Home's forecast uses both.">
-      {trends && nws && list.length > 0 && <BudgetTrends trends={trends} budgetCents={spendBudget} groups={groupSpend} view={view} nws={nws} />}
+      {trends && nws && list.length > 0 && <BudgetTrends trends={trends} budgetCents={spendBudget} groups={groupSpend} view={view} nws={nws} actuals={actuals} />}
       <section className="card setting">
         <div>
           <h2>
