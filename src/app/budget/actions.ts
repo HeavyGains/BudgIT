@@ -74,10 +74,10 @@ export async function setNwsTargets(form: FormData) {
   revalidatePath("/budget");
 }
 
-/** Tags a reason the forecast was off as "unforeseen" (a one-off nobody could plan for), or takes the tag off. */
-export async function tagMiss(form: FormData) {
-  const month = String(form.get("month") ?? "");
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
-  await setUnforeseen(await getDb(), month, String(form.get("tag") ?? ""), form.get("on") === "1");
+/** Tags a charge as "unforeseen" (a one-off nobody could plan for), or takes the tag off. */
+export async function tagUnforeseen(form: FormData) {
+  const tx = Number(form.get("tx"));
+  if (!Number.isInteger(tx) || tx <= 0) return;
+  await setUnforeseen(await getDb(), tx, form.get("on") === "1");
   revalidatePath("/budget");
 }

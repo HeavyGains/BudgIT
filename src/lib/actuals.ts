@@ -5,7 +5,7 @@
  * they are easy to test and can run in the browser for any day you pick.
  */
 import { addDays, daysBetween } from "./recurrence";
-import { daysInMonth } from "./usual";
+import { daysInMonth, monthOf } from "./usual";
 
 /** What a forecast expected to move checking. Signed cents: money out is negative. */
 export type PlanLine = {
@@ -31,6 +31,8 @@ export type RealTx = {
   other: { key: string; label: string } | null;
   /** Its categories otherwise; more than one when it is split. */
   parts: { category: string | null; label: string; cents: number }[];
+  /** Tagged as a one-off nobody could plan for. */
+  unforeseen: boolean;
 };
 
 export type MonthData = {
@@ -45,8 +47,6 @@ export type MonthData = {
   lines: PlanLine[];
   /** The month's transactions, plus a few days after it so a late bill can be found. */
   txs: RealTx[];
-  /** Rows tagged as one-offs nobody could plan for: a category name, "" for Uncategorized, or another row's key like "__card". */
-  unforeseen: string[];
 };
 
 export type DayPoint = { date: string; planCents: number; /** null after the last day with real numbers. */ actualCents: number | null };
@@ -101,6 +101,9 @@ export function pairUp(lines: PlanLine[], txs: RealTx[]): Map<PlanLine, RealTx> 
 
 export type Reason = "timing" | "amounts" | "everyday" | "unplanned";
 
+/** id is the transaction's, so it can be tagged unforeseen. */
+export type ChargeInRow = { id: number; label: string; date: string; cents: number };
+
 export type GapRow = {
   key: string;
   label: string;
@@ -111,10 +114,7 @@ export type GapRow = {
   why: { kind: "early" | "late" | "due" | "missing" | "amount" | "spread" | "dated" | "new"; expected: string | null; came: string | null };
   /** Everyday and unplanned rows: how many charges, and the biggest. */
   count: number;
-  biggest: { label: string; date: string; cents: number }[];
-  /** What an "unforeseen" tag on it is saved under; null when it can't be tagged. */
-  tag: string | null;
-  unforeseen: boolean;
+  biggest: ChargeInRow[];
 };
 
 export type Gap = {
@@ -123,8 +123,6 @@ export type Gap = {
   actualCents: number;
   /** actual - predicted. The groups add up to exactly this. */
   gapCents: number;
-  /** The gap with unforeseen rows left out. */
-  tunedCents: number;
   groups: { reason: Reason; cents: number; rows: GapRow[] }[];
 };
 
@@ -155,11 +153,11 @@ export function explain(m: MonthData, date: string): Gap {
       same.count += 1;
       return;
     }
-    rows[reason].push({ key: `${l.kind}:${l.match}:${kind === "amount" ? kind : i}`, label: l.label, cents, planCents, actualCents, why: { kind, expected: l.on, came }, count: actualCents ? 1 : 0, biggest: [], tag: null, unforeseen: false });
+    rows[reason].push({ key: `${l.kind}:${l.match}:${kind === "amount" ? kind : i}`, label: l.label, cents, planCents, actualCents, why: { kind, expected: l.on, came }, count: actualCents ? 1 : 0, biggest: [] });
   });
 
   // Everything else goes by category: what its budget expected by now against every charge in it.
-  type Bucket = { label: string; plan: number; lines: PlanLine[]; charges: { label: string; date: string; cents: number }[] };
+  type Bucket = { label: string; plan: number; lines: PlanLine[]; charges: ChargeInRow[] };
   const buckets = new Map<string, Bucket>();
   const bucket = (key: string, label: string) => {
     if (!buckets.has(key)) buckets.set(key, { label, plan: 0, lines: [], charges: [] });
@@ -173,10 +171,9 @@ export function explain(m: MonthData, date: string): Gap {
   }
   for (const tx of m.txs) {
     if (tx.date > date || claimed.has(tx)) continue;
-    if (tx.other) bucket(tx.other.key, tx.other.label).charges.push({ label: tx.label, date: tx.date, cents: tx.cents });
-    else for (const p of tx.parts) bucket(p.category ?? "", p.label).charges.push({ label: tx.label, date: tx.date, cents: p.cents });
+    if (tx.other) bucket(tx.other.key, tx.other.label).charges.push({ id: tx.id, label: tx.label, date: tx.date, cents: tx.cents });
+    else for (const p of tx.parts) bucket(p.category ?? "", p.label).charges.push({ id: tx.id, label: tx.label, date: tx.date, cents: p.cents });
   }
-  const tagged = new Set(m.unforeseen);
   for (const [key, b] of buckets) {
     const actualCents = b.charges.reduce((t, c) => t + c.cents, 0);
     const cents = actualCents - b.plan;
@@ -189,9 +186,7 @@ export function explain(m: MonthData, date: string): Gap {
       actualCents,
       why: { kind: !b.lines.length ? "new" : b.lines.every((l) => l.on === null) ? "spread" : "dated", expected: null, came: null },
       count: b.charges.length,
-      biggest: [...b.charges].sort((x, y) => Math.abs(y.cents) - Math.abs(x.cents)).slice(0, 2),
-      tag: key,
-      unforeseen: tagged.has(key),
+      biggest: [...b.charges].sort((x, y) => Math.abs(y.cents) - Math.abs(x.cents)).slice(0, 3),
     });
   }
 
@@ -201,11 +196,16 @@ export function explain(m: MonthData, date: string): Gap {
     .sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents));
   const gapCents = groups.reduce((t, g) => t + g.cents, 0);
   const planCents = m.startCents + m.lines.reduce((t, l) => t + planBy(l, m.month, date), 0);
-  const skipped = groups.flatMap((g) => g.rows).reduce((t, r) => t + (r.unforeseen ? r.cents : 0), 0);
-  return { date, planCents, actualCents: planCents + gapCents, gapCents, tunedCents: gapCents - skipped, groups };
+  return { date, planCents, actualCents: planCents + gapCents, gapCents, groups };
 }
 
-/** Rows that aren't a category, by the key their tag is saved under. */
+/** The month's charges tagged unforeseen. */
+export const unforeseenIn = (m: MonthData) => m.txs.filter((t) => t.unforeseen && monthOf(t.date) === m.month);
+
+/** The month as if its unforeseen charges never happened, so one big surprise doesn't hide how the rest compared. */
+export const withoutUnforeseen = (m: MonthData): MonthData => ({ ...m, txs: m.txs.filter((t) => !t.unforeseen) });
+
+/** Rows that aren't a category. */
 export const OTHER_ROWS = { card: "__card", through: "__through", movedIn: "__moved_in", in: "__in" } as const;
 
 /** The last day to compare: the month's end, or the last day with real numbers. */

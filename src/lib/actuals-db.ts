@@ -1,12 +1,12 @@
 import "server-only";
 import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
 import type { getDb } from "@/db";
-import { accounts, bills, budgets, forecastLines, forecastMonths, transactions, unforeseen } from "@/db/schema";
+import { accounts, bills, budgets, forecastLines, forecastMonths, transactions } from "@/db/schema";
 import { MATCH_DAYS, OTHER_ROWS, type MonthData, type PlanLine, type RealTx } from "./actuals";
 import { billCharges, dataEnd, findBills, pickRow, type BillCharge } from "./bills-db";
 import { budgetLabel, spends, TRANSFERS } from "./budgets-db";
 import { BUDGET_DAYS, suggest, type Spend } from "./budgets";
-import { categoryLists, isCategory } from "./categories-db";
+import { categoryLists } from "./categories-db";
 import { forecastInputs } from "./expected";
 import { listExpected } from "./expected-db";
 import { forecast, type Drip, type ForecastEvent, type Repeat } from "./forecast";
@@ -150,7 +150,7 @@ async function realTxs(db: Db, accountId: number, from: string): Promise<RealTx[
   const pieces = await splitsFor(db, rows.filter((r) => r.amountCents < 0).map((r) => r.id));
   return rows.map((r) => {
     const label = r.vendor ?? r.description;
-    const tx = { id: r.id, date: r.postedOn, label, cents: r.amountCents, match: r.vendorKey?.toLowerCase() ?? null, other: null, parts: [] };
+    const tx = { id: r.id, date: r.postedOn, label, cents: r.amountCents, match: r.vendorKey?.toLowerCase() ?? null, other: null, parts: [], unforeseen: r.unforeseen };
     if (r.flow === "transfer") {
       if (r.flowNote === "Card payment") return { ...tx, match: OTHER_ROWS.card, other: { key: OTHER_ROWS.card, label: "Card payments" } };
       if (r.flowNote?.startsWith("Pass-through")) return { ...tx, match: null, other: { key: OTHER_ROWS.through, label: "Money passing through" } };
@@ -178,12 +178,11 @@ export async function loadActuals(db: Db): Promise<MonthData[]> {
   // A forecast needs the 90 days before it that everyday budgets average.
   const months = Array.from({ length: MONTHS_BACK + 1 }, (_, back) => monthOf(monthStart(asOf, back))).filter((m) => addDays(`${m}-01`, -BUDGET_DAYS) >= first.date);
   if (!months.length) return [];
-  const [h, txs, saved, savedLines, tags] = await Promise.all([
+  const [h, txs, saved, savedLines] = await Promise.all([
     loadHistory(db, checking.id, asOf),
     realTxs(db, checking.id, `${months[months.length - 1]}-01`),
     db.select().from(forecastMonths),
     db.select().from(forecastLines),
-    db.select().from(unforeseen),
   ]);
   return Promise.all(
     months.map(async (month): Promise<MonthData> => {
@@ -198,17 +197,12 @@ export async function loadActuals(db: Db): Promise<MonthData[]> {
         through: asOf,
         lines: row ? savedLines.filter((l) => l.month === month).map(({ kind, label, match, category, on, cents }) => ({ kind, label, match, category, on, cents })) : planMonth(h, month),
         txs: txs.filter((t) => t.date >= start && t.date <= last),
-        unforeseen: tags.filter((t) => t.month === month).map((t) => t.category),
       };
     }),
   );
 }
 
-/** Tags a row in a month's comparison as unforeseen, or takes the tag off. False when there is no such row. */
-export async function setUnforeseen(db: Db, month: string, tag: string, on: boolean): Promise<boolean> {
-  const known = tag === "" || tag === TRANSFERS || (Object.values(OTHER_ROWS) as string[]).includes(tag) || (await isCategory(db, tag));
-  if (!known) return false;
-  if (on) await db.insert(unforeseen).values({ month, category: tag }).onConflictDoNothing();
-  else await db.delete(unforeseen).where(and(eq(unforeseen.month, month), eq(unforeseen.category, tag)));
-  return true;
+/** Tags a transaction as unforeseen, or takes the tag off. */
+export async function setUnforeseen(db: Db, txId: number, on: boolean) {
+  await db.update(transactions).set({ unforeseen: on }).where(eq(transactions.id, txId));
 }

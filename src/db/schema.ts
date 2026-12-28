@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { AccountKind } from "@/lib/accounts";
 
 export const accounts = sqliteTable("accounts", {
@@ -124,6 +124,8 @@ export const transactions = sqliteTable(
     categoryByUser: integer("category_by_user", { mode: "boolean" }).notNull().default(false),
     /** False for a newly synced row until you check it in Review. Rows from before Review existed start checked. */
     reviewed: integer("reviewed", { mode: "boolean" }).notNull().default(false),
+    /** You tagged it as a one-off nobody could plan for, like a car repair: left out when a forecast is compared with what happened. */
+    unforeseen: integer("unforeseen", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
   },
   (t) => [
@@ -466,14 +468,3 @@ export const forecastLines = sqliteTable(
 );
 
 export type ForecastLineRow = typeof forecastLines.$inferSelect;
-
-/** A forecast miss you tagged "unforeseen", like a car repair: a one-off, so tuning the forecast should skip it. */
-export const unforeseen = sqliteTable(
-  "unforeseen",
-  {
-    month: text("month").notNull(),
-    /** The category's name; follows a rename. "" = Uncategorized, and "__card" and the like are rows that aren't a category. */
-    category: text("category").notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.month, t.category] })],
-);
