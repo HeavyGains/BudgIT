@@ -1,53 +1,81 @@
 import { describe, expect, it } from "vitest";
-import { compareMonth, datesInMonth, rebuilt } from "./actuals";
+import { dayPoints, explain, lastDay, pairUp, type MonthData, type PlanLine, type RealTx } from "./actuals";
 
-const s = (date: string, category: string | null, dollars: number) => ({ date, category, cents: dollars * 100 });
+let id = 0;
+const line = (kind: PlanLine["kind"], name: string, on: string | null, dollars: number): PlanLine => ({
+  kind,
+  label: name,
+  match: kind === "everyday" ? null : name.toLowerCase(),
+  category: kind === "everyday" ? name : null,
+  on,
+  cents: Math.round(dollars * 100),
+});
+const tx = (date: string, name: string, dollars: number, category: string | null = null): RealTx => {
+  const cents = Math.round(dollars * 100);
+  return { id: ++id, date, label: name, match: name.toLowerCase(), cents, other: cents > 0 ? { key: "__in", label: "Other money in" } : null, parts: cents > 0 ? [] : [{ category, label: category ?? "Uncategorized", cents }] };
+};
+const month = (lines: PlanLine[], txs: RealTx[], more: Partial<MonthData> = {}): MonthData => ({ month: "2026-11", savedOn: null, startCents: 100000, through: "2026-12-05", lines, txs, unforeseen: [], ...more });
+const reasons = (m: MonthData, date: string) => Object.fromEntries(explain(m, date).groups.map((g) => [g.reason, g.rows.map((r) => [r.label, r.cents / 100, r.why.kind])]));
 
-describe("datesInMonth", () => {
-  it("lists every date a repeat lands on in the month, and none outside it", () => {
-    expect(datesInMonth("2026-12-29", "weekly", 29, "2027-01")).toEqual(["2027-01-05", "2027-01-12", "2027-01-19", "2027-01-26"]);
-    expect(datesInMonth("2027-01-31", "monthly", 31, "2027-01")).toEqual(["2027-01-31"]);
-    expect(datesInMonth("2027-02-01", "monthly", 1, "2027-01")).toEqual([]);
+describe("dayPoints", () => {
+  it("starts both lines at the same balance and spreads averages over the month", () => {
+    const pts = dayPoints(month([line("everyday", "Food", null, -300), line("bill", "Rent", "2026-11-03", -500)], [tx("2026-11-02", "Rent", -500)], { through: "2026-11-04" }));
+    expect(pts).toHaveLength(30);
+    expect(pts[0]).toEqual({ date: "2026-11-01", planCents: 99000, actualCents: 100000 });
+    expect(pts[2]).toEqual({ date: "2026-11-03", planCents: 47000, actualCents: 50000 });
+    expect(pts[4].actualCents).toBeNull();
+    expect(pts[29].planCents).toBe(20000);
   });
 });
 
-describe("rebuilt", () => {
-  it("averages only the months before, never the month itself", () => {
-    const list = [s("2026-09-05", "Gas", 30), s("2026-10-05", "Gas", 60), s("2026-11-05", "Gas", 90), s("2026-12-05", "Gas", 999)];
-    expect(rebuilt(list, "2026-12", "2026-01-01")?.get("Gas")).toBe(6000);
+describe("pairUp", () => {
+  it("gives each expected charge the closest real one, once", () => {
+    const lines = [line("pay", "Job", "2026-11-04", 1000), line("pay", "Job", "2026-11-11", 1000)];
+    const txs = [tx("2026-11-10", "Job", 900), tx("2026-11-05", "Job", 1100)];
+    const pairs = pairUp(lines, txs);
+    expect(pairs.get(lines[0])?.date).toBe("2026-11-05");
+    expect(pairs.get(lines[1])?.date).toBe("2026-11-10");
   });
 
-  it("is null without a whole month before", () => {
-    expect(rebuilt([s("2026-12-05", "Gas", 30)], "2026-12", "2026-11-10")).toBeNull();
+  it("doesn't take a small purchase for the bill", () => {
+    const bill = line("bill", "Amazon", "2026-11-10", -150);
+    expect(pairUp([bill], [tx("2026-11-10", "Amazon", -20)]).size).toBe(0);
   });
 });
 
-describe("compareMonth", () => {
-  const base = { savedOn: "2026-11-01", payForecastCents: 400000, pay: [{ date: "2026-11-10", cents: 390000 }, { date: "2026-12-01", cents: 100000 }] };
-  const forecast = new Map<string | null, number>([["Rent", 120000], ["Dining", 20000], ["Gas", 10000]]);
-  const spends = [s("2026-11-01", "Rent", 1200), s("2026-11-15", "Dining", 90), s("2026-11-20", "Gas", 110), s("2026-11-21", "Auto", 600), s("2026-12-02", "Gas", 40)];
+describe("explain", () => {
+  const lines = [line("pay", "Job", "2026-11-06", 1000), line("pay", "Job", "2026-11-13", 1000), line("bill", "Rent", "2026-11-28", -500), line("bill", "Gym", "2026-11-05", -25), line("everyday", "Food", null, -300)];
+  const txs = [tx("2026-11-06", "Job", 1100), tx("2026-11-13", "Job", 1050), tx("2026-12-01", "Rent", -500), tx("2026-11-08", "Market", -180, "Food"), tx("2026-11-20", "Shop", -400, "Auto"), tx("2026-11-21", "Friend", 60)];
 
-  it("finds misses both ways in a finished month and skips small ones", () => {
-    const m = compareMonth({ ...base, month: "2026-11", asOf: "2026-12-02", forecast, spends, unforeseen: new Set() });
-    expect(m).toMatchObject({ done: true, through: "2026-11-30", spendForecastCents: 150000, spendActualCents: 200000, payActualCents: 390000, tunedDiffCents: 50000 });
-    expect(m.rows.filter((r) => r.miss).map((r) => [r.category, r.diffCents])).toEqual([["Auto", 60000], ["Dining", -11000]]);
+  it("sorts the gap into reasons that add up exactly, on every day", () => {
+    const m = month(lines, txs);
+    for (const p of dayPoints(m)) {
+      const g = explain(m, p.date);
+      expect(g.planCents).toBe(p.planCents);
+      expect(g.actualCents).toBe(p.actualCents);
+    }
+    expect(reasons(m, "2026-11-30")).toEqual({
+      timing: [["Rent", 500, "late"]],
+      amounts: [["Job", 150, "amount"], ["Gym", 25, "missing"]],
+      everyday: [["Food", 120, "spread"]],
+      unplanned: [["Auto", -400, "new"], ["Other money in", 60, "new"]],
+    });
   });
 
-  it("always counts $100 off as a miss, even on a big bill", () => {
-    const m = compareMonth({ ...base, month: "2026-11", asOf: "2026-12-02", forecast, spends: [s("2026-11-01", "Rent", 1310)], unforeseen: new Set() });
-    expect(m.rows.find((r) => r.category === "Rent")?.miss).toBe(true);
+  it("calls a bill that isn't in yet timing, not missing", () => {
+    const m = month([line("bill", "Gym", "2026-11-05", -25)], [], { through: "2026-11-08" });
+    expect(reasons(m, "2026-11-08")).toEqual({ timing: [["Gym", 25, "due"]] });
   });
 
-  it("leaves unforeseen misses out of the tuned difference only", () => {
-    const m = compareMonth({ ...base, month: "2026-11", asOf: "2026-12-02", forecast, spends, unforeseen: new Set(["Auto"]) });
-    expect(m.tunedDiffCents).toBe(-10000);
-    expect(m.spendActualCents).toBe(200000);
-    expect(m.rows[0]).toMatchObject({ category: "Auto", unforeseen: true });
+  it("leaves unforeseen rows out of the tuned gap only", () => {
+    const g = explain(month(lines, txs, { unforeseen: ["Auto"] }), "2026-11-30");
+    expect(g.tunedCents - g.gapCents).toBe(40000);
   });
+});
 
-  it("only counts going past the forecast while the month is still going", () => {
-    const m = compareMonth({ ...base, month: "2026-11", asOf: "2026-11-21", forecast, spends, unforeseen: new Set() });
-    expect(m.done).toBe(false);
-    expect(m.rows.filter((r) => r.miss).map((r) => r.category)).toEqual(["Auto"]);
+describe("lastDay", () => {
+  it("is the month's end once it is over", () => {
+    expect(lastDay({ month: "2026-11", through: "2026-12-05" })).toBe("2026-11-30");
+    expect(lastDay({ month: "2026-12", through: "2026-12-05" })).toBe("2026-12-05");
   });
 });

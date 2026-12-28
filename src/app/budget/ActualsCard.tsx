@@ -1,141 +1,326 @@
-import Link from "next/link";
-import type { MissRow, MonthActuals } from "@/lib/actuals";
-import { categoryHref } from "@/lib/activity-filter";
+"use client";
+
+import { useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { dayPoints, explain, lastDay, type DayPoint, type GapRow, type MonthData, type Reason } from "@/lib/actuals";
 import { formatCents } from "@/lib/money";
-import { daysInMonth } from "@/lib/usual";
+import { useChartWidth } from "@/lib/use-chart-width";
 import { tagMiss } from "./actions";
 
 const dollars = (cents: number) => formatCents(Math.round(cents / 100) * 100).replace(/\.00$/, "");
-const MISSES_SHOWN = 6;
 const signed = (cents: number) => `${cents > 0 ? "+" : cents < 0 ? "−" : ""}${dollars(Math.abs(cents))}`;
-const day = (date: string, opts: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
+const day = (date: string, opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
+const $ = ({ c }: { c: number }) => <span className="budget-amount">{dollars(Math.abs(c))}</span>;
 
-/** Each month's forecast beside what really happened, with the misses first and a tag for the ones nobody could plan for. */
-export function ActualsCard({ months }: { months: MonthActuals[] }) {
-  if (!months.length) {
+/** Rows a reason lists before the rest fold away. */
+const ROWS_SHOWN = 5;
+/** Smaller misses aren't worth a tag. */
+const TAG_MIN_CENTS = 2500;
+
+const REASONS: Record<Reason, { name: string; about: string }> = {
+  timing: { name: "Timing", about: "Landed on a different day than predicted, so it evens out." },
+  amounts: { name: "Different amounts", about: "Bills and paychecks that weren't what we predicted." },
+  everyday: { name: "Everyday averages", about: "Budgets are predicted as an average, but you spend in trips." },
+  unplanned: { name: "Not in the forecast", about: "Money in or out that nothing predicted." },
+};
+
+/** A month's checking balance as predicted on the 1st beside what really happened, and why they differ on any day you pick. */
+export function ActualsCard({ months }: { months: MonthData[] }) {
+  const [month, setMonth] = useState(months[0]?.month);
+  const m = months.find((x) => x.month === month) ?? months[0];
+  if (!m) {
     return (
       <section className="card">
-        <p className="muted">Once a whole month is imported, each month&apos;s forecast shows here beside what you really spent.</p>
+        <p className="muted">Once checking has three months of history before a month, that month&apos;s prediction shows here beside what really happened.</p>
       </section>
     );
   }
   return (
-    <section className="card" aria-labelledby="fva-title">
-      <h2 id="fva-title">Forecast vs actual</h2>
-      <p className="muted">
-        BudgIT saves its forecast at the start of each month and checks it against what really happened. Tag a one-off like a car repair as unforeseen, and
-        it won&apos;t count against the forecast.
-      </p>
-      {months.map((m, i) => (
-        <Month key={m.month} m={m} open={i === 0} />
-      ))}
+    <section className="card pva" aria-labelledby="pva-title">
+      <h2 id="pva-title">Predicted vs actual</h2>
+      <div className="cf-ranges pva-months" role="group" aria-label="Month">
+        {months.map((x) => (
+          <button key={x.month} type="button" className="cf-range" aria-pressed={x.month === m.month} onClick={() => setMonth(x.month)}>
+            {day(`${x.month}-01`, { month: "short" })}
+          </button>
+        ))}
+      </div>
+      <Month key={m.month} m={m} />
     </section>
   );
 }
 
-function Month({ m, open }: { m: MonthActuals; open: boolean }) {
-  const first = `${m.month}-01`;
-  const spendDiff = m.spendActualCents - m.spendForecastCents;
-  const flagged = m.rows.filter((r) => r.miss || r.unforeseen);
-  // The biggest misses show, and anything tagged, so a tag is easy to take off.
-  const misses = flagged.filter((r, i) => i < MISSES_SHOWN || r.unforeseen);
-  const rest = m.rows.filter((r) => !misses.includes(r));
-  const tagged = m.rows.some((r) => r.unforeseen);
-  const left = m.spendForecastCents - m.spendActualCents;
+function Month({ m }: { m: MonthData }) {
+  const points = useMemo(() => dayPoints(m), [m]);
+  const last = lastDay(m);
+  const [picked, setPicked] = useState(last);
+  const gap = useMemo(() => explain(m, picked), [m, picked]);
+  const tagged = gap.groups.some((g) => g.rows.some((r) => r.unforeseen));
   return (
-    <details className="fva-month" open={open}>
-      <summary>
-        <span>
-          {day(first, { month: "long" })}
-          {m.done ? "" : " so far"}
-        </span>
-        <span className="muted">
-          {m.done ? (
+    <>
+      <div className="cf-stats">
+        <p>
+          <span className="muted">Predicted</span>
+          <span className="amount">{dollars(gap.planCents)}</span>
+        </p>
+        <p>
+          <span className="muted">Actual</span>
+          <span className="amount">{dollars(gap.actualCents)}</span>
+        </p>
+        <p>
+          <span className="muted">Difference</span>
+          <span className="amount">{signed(gap.gapCents)}</span>
+        </p>
+      </div>
+      <Chart points={points} picked={picked} last={last} onPick={setPicked} />
+      <p className="muted">
+        Checking balance.{" "}
+        {m.savedOn ? `Prediction saved ${day(m.savedOn)}.` : `Prediction redone using only what had posted before ${day(`${m.month}-01`)}, with today's budgets and categories.`}
+      </p>
+
+      <div className="pva-why">
+        <h3>
+          Why it was {gap.gapCents === 0 ? "right on" : `${gap.gapCents > 0 ? "higher" : "lower"} than predicted`} by {day(picked)}
+        </h3>
+        <p className="muted">
+          These add up to the <span className="budget-amount">{signed(gap.gapCents)}</span> difference. Tap a day on the graph to see it as of that day.
+          {tagged && (
             <>
-              <span className="budget-amount">{dollars(Math.abs(spendDiff))}</span> {spendDiff > 0 ? "over" : "under"} forecast
-            </>
-          ) : (
-            <>
-              <span className="budget-amount">{dollars(Math.abs(left))}</span> {left >= 0 ? "left of" : "past"} forecast
+              {" "}
+              Without unforeseen: <span className="budget-amount">{signed(gap.tunedCents)}</span>.
             </>
           )}
-        </span>
-      </summary>
-      <p className="muted">
-        {m.savedOn
-          ? `Forecast saved ${day(m.savedOn, { month: "short", day: "numeric" })}.`
-          : "No forecast was saved for this month, so this one is your average of the whole months before it."}
-        {m.done ? "" : ` Actuals through ${day(m.through, { month: "short", day: "numeric" })}, day ${Number(m.through.slice(8))} of ${daysInMonth(first)}.`}
-      </p>
-      <div className="fva-totals">
-        <span />
-        <span className="muted">Forecast</span>
-        <span className="muted">Actual</span>
-        <span className="muted">Difference</span>
-        <span>Spending</span>
-        <span className="budget-amount">{dollars(m.spendForecastCents)}</span>
-        <span className="budget-amount">{dollars(m.spendActualCents)}</span>
-        <span className="budget-amount">{signed(spendDiff)}</span>
-        {tagged && (
-          <>
-            <span className="muted">Without unforeseen</span>
-            <span />
-            <span />
-            <span className="budget-amount">{signed(m.tunedDiffCents)}</span>
-          </>
-        )}
-        <span>Pay</span>
-        <span className="budget-amount">{dollars(m.payForecastCents)}</span>
-        <span className="budget-amount">{dollars(m.payActualCents)}</span>
-        <span className="budget-amount">{signed(m.payActualCents - m.payForecastCents)}</span>
+        </p>
+        {gap.groups.map((g, i) => (
+          <details key={g.reason} className="pva-group" open={i === 0}>
+            <summary>
+              <b>{REASONS[g.reason].name}</b>
+              <Diff cents={g.cents} />
+              <span className="muted">{REASONS[g.reason].about}</span>
+            </summary>
+            <ul className="trend-list">
+              {g.rows.slice(0, ROWS_SHOWN).map((r) => (
+                <Row key={r.key} r={r} m={m} date={picked} />
+              ))}
+            </ul>
+            {g.rows.length > ROWS_SHOWN && (
+              <details className="pva-more">
+                <summary>{g.rows.length - ROWS_SHOWN} smaller</summary>
+                <ul className="trend-list">
+                  {g.rows.slice(ROWS_SHOWN).map((r) => (
+                    <Row key={r.key} r={r} m={m} date={picked} />
+                  ))}
+                </ul>
+              </details>
+            )}
+          </details>
+        ))}
       </div>
-      {misses.length ? (
-        <ul className="trend-list">
-          {misses.map((r) => (
-            <Row key={r.category ?? ""} r={r} month={m.month} taggable />
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">{m.done ? "Every category landed close to its forecast." : "No category is past its forecast so far."}</p>
-      )}
-      {rest.length > 0 && (
-        <details className="fva-rest">
-          <summary>
-            {rest.length} more {rest.length === 1 ? "category" : "categories"}
-          </summary>
-          <ul className="trend-list">
-            {rest.map((r) => (
-              <Row key={r.category ?? ""} r={r} month={m.month} taggable={r.miss} />
+
+      <details className="pva-table pva-group">
+        <summary>
+          <b>Every day as a table</b>
+        </summary>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Day</th>
+              <th scope="col">Predicted</th>
+              <th scope="col">Actual</th>
+              <th scope="col">Difference</th>
+            </tr>
+          </thead>
+          <tbody>
+            {points.map((p) => (
+              <tr key={p.date}>
+                <th scope="row">{day(p.date)}</th>
+                <td className="budget-amount">{dollars(p.planCents)}</td>
+                <td className="budget-amount">{p.actualCents === null ? "" : dollars(p.actualCents)}</td>
+                <td className="budget-amount">{p.actualCents === null ? "" : signed(p.actualCents - p.planCents)}</td>
+              </tr>
             ))}
-          </ul>
-        </details>
-      )}
-    </details>
+          </tbody>
+        </table>
+      </details>
+    </>
   );
 }
 
-function Row({ r, month, taggable = false }: { r: MissRow; month: string; taggable?: boolean }) {
-  const name = r.category ?? "Uncategorized";
-  const href = `${categoryHref(r.category)}&from=${month}-01&to=${month}-${daysInMonth(`${month}-01`)}`;
+function Diff({ cents }: { cents: number }) {
+  return <span className={`budget-amount trend-diff ${cents > 0 ? "trend-down" : cents < 0 ? "trend-up" : "muted"}`}>{signed(cents)}</span>;
+}
+
+function why(r: GapRow, date: string): ReactNode {
+  const { kind, expected, came } = r.why;
+  const on = expected ? day(expected) : "";
+  if (kind === "early") return `Expected ${on}, came ${came ? day(came) : "early"}`;
+  if (kind === "late") return `Expected ${on}, came ${came ? day(came) : "later"}`;
+  if (kind === "due") return `Expected ${on}, not here yet`;
+  if (kind === "missing") return `Expected ${on}, never came`;
+  if (kind === "amount") {
+    return (
+      <>
+        {r.count > 1 ? `${r.count} times: predicted ` : "Predicted "}
+        <$ c={r.planCents} />, was <$ c={r.actualCents} />
+      </>
+    );
+  }
+  const perDay = Math.abs(r.planCents) / Number(date.slice(8));
+  const charges = `${r.count} ${r.actualCents > 0 ? "deposit" : "charge"}${r.count === 1 ? "" : "s"}`;
   return (
-    <li className={`fva-row${r.unforeseen ? " fva-tagged" : ""}`}>
-      <Link href={href} className="trend-name">
-        {name}
-      </Link>
-      <span className={`budget-amount trend-diff ${taggable ? (r.diffCents > 0 ? "trend-up" : "trend-down") : "muted"}`}>{signed(r.diffCents)}</span>
-      <span className="muted">
-        <span className="budget-amount">{dollars(r.actualCents)}</span> vs <span className="budget-amount">{dollars(r.forecastCents)}</span> forecast
-      </span>
-      {taggable && (
+    <>
+      {kind === "new" ? (
+        <>
+          Nothing predicted, <$ c={r.actualCents} /> in {charges}
+        </>
+      ) : (
+        <>
+          Predicted <$ c={r.planCents} /> by then
+          {kind === "spread" && perDay >= 100 && (
+            <>
+              {" "}
+              (about <$ c={perDay} /> a day)
+            </>
+          )}
+          , {r.count ? <>was <$ c={r.actualCents} /> in {charges}</> : "no charges"}
+        </>
+      )}
+      {r.biggest.length > 0 && (
+        <>
+          . {r.biggest.length > 1 ? "Biggest: " : ""}
+          {r.biggest.map((b, i) => (
+            <span key={i}>
+              {i > 0 && ", "}
+              {b.label} <$ c={b.cents} /> on {day(b.date)}
+            </span>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+function Row({ r, m, date }: { r: GapRow; m: MonthData; date: string }) {
+  return (
+    <li className={`pva-row${r.unforeseen ? " pva-tagged" : ""}`}>
+      <span className="trend-name">{r.label}</span>
+      <Diff cents={r.cents} />
+      <span className="muted">{why(r, date)}</span>
+      {r.tag !== null && (r.unforeseen || Math.abs(r.cents) >= TAG_MIN_CENTS) && (
         <form action={tagMiss}>
-          <input type="hidden" name="month" value={month} />
-          <input type="hidden" name="category" value={r.category ?? ""} />
+          <input type="hidden" name="month" value={m.month} />
+          <input type="hidden" name="tag" value={r.tag} />
           <input type="hidden" name="on" value={r.unforeseen ? "0" : "1"} />
-          <button className="button" aria-pressed={r.unforeseen} aria-label={`${name}: unforeseen`}>
+          <button className="button" aria-pressed={r.unforeseen} aria-label={`${r.label}: unforeseen`}>
             Unforeseen
           </button>
         </form>
       )}
     </li>
+  );
+}
+
+/** Predicted dashed, actual solid, on one scale. Hover shows a day; click, tap or arrow keys pick it for the reasons below. */
+function Chart({ points, picked, last, onPick }: { points: DayPoint[]; picked: string; last: string; onPick: (date: string) => void }) {
+  const { ref, W, phone } = useChartWidth();
+  const [hover, setHover] = useState<number | null>(null);
+  const H = phone ? 220 : 280;
+  const PAD = phone ? { l: 4, r: 4, t: 14, b: 28 } : { l: 10, r: 10, t: 16, b: 30 };
+  const lastIdx = points.findIndex((p) => p.date === last);
+  const sel = points.findIndex((p) => p.date === picked);
+
+  const values = points.flatMap((p) => (p.actualCents === null ? [p.planCents] : [p.planCents, p.actualCents]));
+  const max = Math.max(...values);
+  const min = Math.min(...values, 0);
+  const step = [1, 2, 5].flatMap((n) => [100, 1000, 10000, 100000].map((k) => n * k * 100)).sort((a, b) => a - b).find((s) => (max - min) / s <= (phone ? 4 : 5)) ?? 1e9;
+  const top = Math.ceil(max / step) * step || step;
+  const bottom = Math.floor(min / step) * step;
+  const x = (i: number) => PAD.l + (i / (points.length - 1)) * (W - PAD.l - PAD.r);
+  const y = (c: number) => PAD.t + ((top - c) / (top - bottom)) * (H - PAD.t - PAD.b);
+  const ticks = Array.from({ length: Math.round((top - bottom) / step) + 1 }, (_, i) => bottom + i * step);
+  const line = (vals: number[]) => vals.map((c, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(c).toFixed(1)}`).join("");
+  const at = (e: PointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * W;
+    return Math.min(points.length - 1, Math.max(0, Math.round(((px - PAD.l) / (W - PAD.l - PAD.r)) * (points.length - 1))));
+  };
+  const pick = (i: number) => onPick(points[Math.min(lastIdx, Math.max(0, i))].date);
+  function key(e: KeyboardEvent<SVGSVGElement>) {
+    const d = { ArrowLeft: -1, ArrowRight: 1, PageUp: -7, PageDown: 7, Home: -31, End: 31 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    pick(sel + d);
+  }
+  const p = points[hover ?? sel];
+
+  return (
+    <figure className="cashflow">
+      <div className="cf-plot" ref={ref}>
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          role="slider"
+          tabIndex={0}
+          aria-label="Checking balance, predicted and actual. Arrow keys pick a day."
+          aria-valuemin={1}
+          aria-valuemax={lastIdx + 1}
+          aria-valuenow={sel + 1}
+          aria-valuetext={`${day(points[sel].date)}: predicted ${dollars(points[sel].planCents)}, actual ${dollars(points[sel].actualCents ?? 0)}`}
+          onPointerMove={(e) => e.pointerType === "mouse" && setHover(at(e))}
+          onPointerLeave={() => setHover(null)}
+          onClick={(e) => pick(at(e as unknown as PointerEvent<SVGSVGElement>))}
+          onKeyDown={key}
+        >
+          {ticks.map((t) => (
+            <g key={t}>
+              <line className={t === 0 ? "cf-zero" : "cf-grid"} x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} />
+              <text className="cf-axis" x={W - PAD.r - 2} y={y(t) - 5} textAnchor="end">
+                {dollars(t)}
+              </text>
+            </g>
+          ))}
+          {points.map((d, i) =>
+            i % 7 === 0 ? (
+              <text key={d.date} className="cf-axis" x={x(i)} y={H - PAD.b + 18} textAnchor={i === 0 ? "start" : i > points.length - 3 ? "end" : "middle"}>
+                {day(d.date)}
+              </text>
+            ) : null,
+          )}
+          <path className="pva-plan" d={line(points.map((d) => d.planCents))} />
+          <path className="pva-actual" d={line(points.slice(0, lastIdx + 1).map((d) => d.actualCents ?? 0))} />
+          <line className="cf-sel" x1={x(hover ?? sel)} x2={x(hover ?? sel)} y1={PAD.t} y2={H - PAD.b} />
+          <circle className="pva-plan-dot" cx={x(hover ?? sel)} cy={y(p.planCents)} r={4.5} />
+          {p.actualCents !== null && <circle className="cf-sel-dot" cx={x(hover ?? sel)} cy={y(p.actualCents)} r={5} />}
+        </svg>
+        {hover !== null && (
+          <div className={`cf-day ${x(hover) > W / 2 ? "cf-day--left" : "cf-day--right"}`}>
+            <b>{day(p.date, { weekday: "short", month: "short", day: "numeric" })}</b>
+            <span />
+            <span className="muted">Predicted</span>
+            <span className="amount">{dollars(p.planCents)}</span>
+            {p.actualCents !== null && (
+              <>
+                <span className="muted">Actual</span>
+                <span className="amount">{dollars(p.actualCents)}</span>
+                <span className="muted">Difference</span>
+                <span className="amount">{signed(p.actualCents - p.planCents)}</span>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      <ul className="pva-key">
+        <li>
+          <svg viewBox="0 0 24 8" aria-hidden="true">
+            <path className="pva-actual" d="M0,4H24" />
+          </svg>
+          Actual
+        </li>
+        <li>
+          <svg viewBox="0 0 24 8" aria-hidden="true">
+            <path className="pva-plan" d="M0,4H24" />
+          </svg>
+          Predicted
+        </li>
+      </ul>
+    </figure>
   );
 }

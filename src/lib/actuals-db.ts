@@ -1,141 +1,214 @@
 import "server-only";
-import { and, eq, gte, inArray, min, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
 import type { getDb } from "@/db";
-import { accounts, forecastLines, forecastMonths, transactions, unforeseen, type ForecastLineRow } from "@/db/schema";
-import { compareMonth, datesInMonth, rebuilt, SAVE_BY_DAY, type MonthActuals } from "./actuals";
-import { billView, isTracked } from "./bills";
-import { dataEnd, listBills } from "./bills-db";
-import { budgetLabel, listBudgets, spends, TRANSFERS } from "./budgets-db";
-import { categoryLists } from "./categories-db";
-import { nextDate } from "./expected";
+import { accounts, bills, budgets, forecastLines, forecastMonths, transactions, unforeseen } from "@/db/schema";
+import { MATCH_DAYS, OTHER_ROWS, type MonthData, type PlanLine, type RealTx } from "./actuals";
+import { billCharges, dataEnd, findBills, pickRow, type BillCharge } from "./bills-db";
+import { budgetLabel, spends, TRANSFERS } from "./budgets-db";
+import { BUDGET_DAYS, suggest, type Spend } from "./budgets";
+import { categoryLists, isCategory } from "./categories-db";
+import { forecastInputs } from "./expected";
 import { listExpected } from "./expected-db";
-import { paychecks } from "./forecast-db";
-import { categoryUsual, monthOf, monthStart } from "./usual";
+import { forecast, type Drip, type ForecastEvent, type Repeat } from "./forecast";
+import { deposits, findPaychecks, type Deposit } from "./forecast-db";
+import { addDays, amountsOf, isCadence } from "./recurrence";
+import { splitsFor } from "./splits-db";
+import { daysInMonth, monthOf, monthStart } from "./usual";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
-type Line = Omit<ForecastLineRow, "id" | "month">;
 
 /** Whole months shown besides the current one. */
-const MONTHS_BACK = 3;
+const MONTHS_BACK = 5;
+/** A forecast is saved this early in its month; after that it is redone from what was known on the 1st. */
+const SAVE_BY_DAY = 7;
 
-/** Paychecks and other income (income categories, transfers left out) from a date on. */
-async function income(db: Db, from: string) {
-  const { income: cats } = await categoryLists(db);
-  if (!cats.length) return [];
-  return db
-    .select({ date: transactions.postedOn, cents: transactions.amountCents, vendor: transactions.vendor, vendorKey: transactions.vendorKey })
-    .from(transactions)
-    .where(and(sql`${transactions.amountCents} > 0`, gte(transactions.postedOn, from), inArray(transactions.category, cats), sql`coalesce(${transactions.flow}, 'normal') <> 'transfer'`));
+function idList(text: string): number[] {
+  try {
+    const list = JSON.parse(text);
+    return Array.isArray(list) ? list.filter((n): n is number => typeof n === "number") : [];
+  } catch {
+    return [];
+  }
 }
 
+/** Everything a month's forecast is worked out from, loaded once for all the months shown. */
+async function loadHistory(db: Db, checkingId: number, asOf: string) {
+  const [charges, checkingIds, paid, spent, billRows, budgetRows, items, { spending }, open] = await Promise.all([
+    billCharges(db),
+    db.select({ id: transactions.id }).from(transactions).where(eq(transactions.accountId, checkingId)),
+    deposits(db, checkingId),
+    spends(db, asOf, (MONTHS_BACK + 1) * 31 + BUDGET_DAYS),
+    db.select().from(bills),
+    db.select().from(budgets),
+    listExpected(db),
+    categoryLists(db),
+    db.select().from(accounts).where(eq(accounts.archived, false)).orderBy(accounts.id),
+  ]);
+  return { charges, checkingIds: new Set(checkingIds.map((t) => t.id)), paid, spent, billRows, budgetRows, items, spending, card: open.find((a) => a.kind === "credit_card") };
+}
+
+type History = Awaited<ReturnType<typeof loadHistory>>;
+
 /**
- * What the forecast expects this month, all accounts: each bill on its
- * dates, everyday budgets, Plan items and paychecks. Bills and paychecks
- * that already came this month count at their expected amount, so a
- * forecast saved on the 3rd still covers the 1st.
+ * The checking forecast for a month, made only from transactions before its
+ * 1st, the same way Home makes one. Your budgets, bill amounts and
+ * categories are the ones you have now: older choices aren't kept.
  */
-async function monthLines(db: Db, today: string, end: string): Promise<Line[]> {
-  const month = monthOf(today);
-  const start = monthStart(today);
-  const [budgets, billRows, items, came, open] = await Promise.all([listBudgets(db), listBills(db), listExpected(db), income(db, start), db.select().from(accounts).where(eq(accounts.archived, false)).orderBy(accounts.id)]);
-  const posted = new Map((await db.select({ id: transactions.id, date: transactions.postedOn }).from(transactions).where(gte(transactions.postedOn, start))).map((t) => [t.id, t.date]));
-  const billDates = new Map(
-    billRows.filter(isTracked).map((b) => {
-      const paid = (JSON.parse(b.txIds) as number[]).flatMap((id) => posted.get(id) ?? []).filter((d) => monthOf(d) === month);
-      return [b.id, [...paid, ...datesInMonth(b.userNextDate ?? b.nextDate, billView(b, today).cadence, b.anchorDay, month)]];
-    }),
-  );
-  const lines: Line[] = [];
-  for (const b of budgets) {
-    const transfer = b.category === TRANSFERS;
-    const category = transfer ? null : b.category;
-    if (b.pattern !== "off" && b.useCents > 0) lines.push({ kind: transfer ? "transfer" : "everyday", label: budgetLabel(b.category), category, on: null, cents: b.useCents });
-    for (const bill of b.bills) for (const on of billDates.get(bill.id) ?? []) lines.push({ kind: "bill", label: bill.vendor, category, on, cents: bill.amountCents });
+function planMonth(h: History, month: string): PlanLine[] {
+  const start = `${month}-01`;
+  const eve = addDays(start, -1);
+  const days = daysInMonth(start);
+  const lines: PlanLine[] = [];
+  // Home's forecast does the dating. Something already late lands on the 1st.
+  const events = (repeats: Repeat[], drips: Drip[], once: ForecastEvent[] = []) =>
+    forecast(0, eve, repeats, drips, days, once).events.map((e) => ({ on: e.date < start ? start : e.date, cents: e.cents, label: e.label }));
+
+  const found = findBills(h.charges.filter((c: BillCharge) => c.date < start), eve).filter((f) => f.active);
+  const billTx = new Set<number>();
+  for (const f of found) {
+    const row = pickRow(f, h.billRows.filter((r) => r.match === f.match));
+    if (row?.status === "ignored" || (f.confidence === "low" && row?.status !== "confirmed")) continue;
+    for (const c of f.charges) billTx.add(c.id);
+    if (!h.checkingIds.has(f.charges[f.charges.length - 1].id) || !isCadence(f.cadence)) continue;
+    const skips = new Set(idList(row?.skipTxIds ?? "[]"));
+    const usual = f.charges.filter((c) => !skips.has(c.id));
+    const cents = -(row?.userCents ?? (usual.length ? amountsOf(usual).typicalCents : f.typicalCents));
+    const next = row?.userNextDate && row.userNextDate >= start ? row.userNextDate : f.nextDate;
+    const r: Repeat = { label: f.vendor, cadence: f.cadence, anchorDay: f.anchorDay, next, cents, lowCents: cents, highCents: cents, kind: "bill" };
+    for (const e of events([r], [])) lines.push({ kind: "bill", label: e.label, match: f.match, category: null, on: e.on, cents: e.cents });
   }
-  for (const item of items) {
-    const on = nextDate(item, start);
-    if (on && monthOf(on) === month) lines.push({ kind: "planned", label: item.label, category: item.category, on, cents: item.amountCents });
+
+  for (const p of findPaychecks(h.paid.filter((d: Deposit) => d.date < start), eve)) {
+    for (const e of events([p], [])) lines.push({ kind: "pay", label: e.label, match: p.match, category: null, on: e.on, cents: e.cents });
   }
-  const checking = open.find((a) => a.kind === "checking");
-  if (checking) {
-    // Only steady deposits that count as income, so they compare with the income that really came in.
-    const paid = new Set((await income(db, "0000")).map((r) => r.vendor ?? r.vendorKey));
-    const seen = new Set<string>();
-    for (const p of await paychecks(db, checking.id, end)) {
-      if (!paid.has(p.label)) continue;
-      const already = seen.has(p.label) ? [] : came.filter((r) => (r.vendor ?? r.vendorKey) === p.label && monthOf(r.date) === month).map((r) => r.date);
-      seen.add(p.label);
-      for (const on of [...already, ...datesInMonth(p.next, p.cadence, p.anchorDay, month)]) lines.push({ kind: "pay", label: p.label, category: null, on, cents: p.cents });
+
+  // Everyday budgets: your amount, or the average of the 90 days before the 1st.
+  const saved = new Map(h.budgetRows.map((b) => [b.category, b]));
+  const exclude = new Map<string | null, Set<number>>(h.budgetRows.map((b) => [b.category || null, new Set(idList(b.excludeTxIds))]));
+  const before: Spend[] = h.spent.filter((s) => s.date < start).map((s) => ({ ...s, bill: billTx.has(s.txId) }));
+  const suggested = new Map(suggest(before, eve, exclude).map((s) => [s.category, s]));
+  const yours = h.budgetRows.filter((b) => b.monthlyCents !== null && (b.category === "" || b.category === TRANSFERS || h.spending.includes(b.category))).map((b) => b.category || null);
+  for (const category of new Set([...suggested.keys(), ...yours])) {
+    const row = saved.get(category ?? "");
+    const s = suggested.get(category);
+    const monthlyCents = Math.round((row?.monthlyCents ?? s?.monthlyCents ?? 0) * (s?.checkingShare ?? 1));
+    const pattern = row?.pattern ?? "daily";
+    if (monthlyCents <= 0 || pattern === "off") continue;
+    const line = { kind: "everyday" as const, label: budgetLabel(category), match: null, category };
+    if (pattern === "daily") lines.push({ ...line, on: null, cents: -Math.round((monthlyCents * days) / 30.44) });
+    else {
+      const last = s?.spends.find((x) => !x.bill)?.date ?? null;
+      for (const e of events([], [{ label: line.label, monthlyCents, pattern, day: row?.day, last }])) lines.push({ ...line, on: e.on, cents: e.cents });
     }
+  }
+
+  // Plan items you had already added, in their category; and a card payment you had already planned.
+  for (const item of h.items.filter((i) => i.createdAt < start)) {
+    const { repeats, once } = forecastInputs([item], start);
+    for (const e of events(repeats, [], once)) lines.push({ kind: "everyday", label: item.category ?? "Uncategorized", match: null, category: item.category, on: e.on, cents: e.cents });
+  }
+  const c = h.card;
+  if (c?.planCents && c.planOn && c.planSetOn && c.planSetOn < start && monthOf(c.planOn) === month) {
+    lines.push({ kind: "card", label: "Card payment", match: OTHER_ROWS.card, category: null, on: c.planOn, cents: -c.planCents });
   }
   return lines;
 }
 
+async function checkingAccount(db: Db) {
+  const [row] = await db.select().from(accounts).where(and(eq(accounts.kind, "checking"), eq(accounts.archived, false))).orderBy(accounts.id).limit(1);
+  return row ?? null;
+}
+
 /**
- * Saves this month's forecast, once, in its first days. Safe to call on
- * every visit: it does nothing when the month is saved or already well under way.
+ * Keeps this month's forecast as it stood at the start, once, so budget
+ * changes later in the month don't rewrite what was predicted. Waits for
+ * the month's first transaction, so the last of the month before is in.
+ * Safe to call on every visit; a page never breaks over it.
  */
 export async function saveMonthForecast(db: Db, today: string): Promise<boolean> {
   if (Number(today.slice(8)) > SAVE_BY_DAY) return false;
   const month = monthOf(today);
-  const saved = await db.select().from(forecastMonths).where(eq(forecastMonths.month, month));
-  if (saved.length) return false;
-  const end = await dataEnd(db);
-  if (!end) return false;
-  const lines = await monthLines(db, today, end);
-  if (!lines.length) return false;
-  // One batch, so two visits at once can't mix: the month is unique, and the
-  // second one fails whole. A page never breaks over this; the next visit tries again.
+  const isSaved = async () => (await db.select().from(forecastMonths).where(eq(forecastMonths.month, month))).length > 0;
   try {
+    if (await isSaved()) return false;
+    const [end, checking] = await Promise.all([dataEnd(db), checkingAccount(db)]);
+    if (!checking || !end || end < `${month}-01`) return false;
+    const lines = planMonth(await loadHistory(db, checking.id, end), month);
+    if (!lines.length) return false;
+    // One batch, so when two visits save at once the second fails whole.
     await db.batch([db.insert(forecastMonths).values({ month, takenOn: today }), db.insert(forecastLines).values(lines.map((l) => ({ month, ...l })))]);
     return true;
   } catch (error) {
-    const [other] = await db.select().from(forecastMonths).where(eq(forecastMonths.month, month));
-    if (!other) console.error("Could not save this month's forecast; trying again on the next visit.", error);
+    if (!(await isSaved().catch(() => false))) console.error("Could not save this month's forecast; trying again on the next visit.", error);
     return false;
   }
 }
 
-/** This month so far and the last few whole months, each beside its forecast, newest first. */
-export async function loadActuals(db: Db): Promise<MonthActuals[]> {
-  const asOf = await dataEnd(db);
-  if (!asOf) return [];
-  const months = Array.from({ length: MONTHS_BACK + 1 }, (_, back) => monthOf(monthStart(asOf, back)));
-  // The oldest month shown may need the three before it to work out its forecast.
-  const from = monthStart(asOf, MONTHS_BACK + 3);
-  const [[first], list, pay, saved, lines, tags] = await Promise.all([
-    db.select({ d: min(transactions.postedOn) }).from(transactions),
-    spends(db, asOf, 220),
-    income(db, from),
-    db.select().from(forecastMonths).where(inArray(forecastMonths.month, months)),
-    db.select().from(forecastLines).where(inArray(forecastLines.month, months)),
-    db.select().from(unforeseen).where(inArray(unforeseen.month, months)),
-  ]);
-  if (!first?.d) return [];
-  const spending = list.filter((s) => s.category !== TRANSFERS);
-  const payRows = pay.map((p) => ({ date: p.date, cents: p.cents, category: null }));
-  return months.flatMap((month) => {
-    const row = saved.find((s) => s.month === month);
-    let forecast: Map<string | null, number> | null;
-    let payForecastCents: number;
-    if (row) {
-      const mine = lines.filter((l) => l.month === month);
-      forecast = new Map();
-      for (const l of mine) if (l.kind !== "pay" && l.kind !== "transfer") forecast.set(l.category, (forecast.get(l.category) ?? 0) + l.cents);
-      payForecastCents = mine.filter((l) => l.kind === "pay").reduce((t, l) => t + l.cents, 0);
-    } else {
-      forecast = rebuilt(spending, month, first.d!);
-      payForecastCents = categoryUsual(payRows, `${month}-01`, first.d!).get(null)?.monthlyCents ?? 0;
+/** Checking's real transactions from a day on, sorted into what the comparison needs. */
+async function realTxs(db: Db, accountId: number, from: string): Promise<RealTx[]> {
+  const rows = await db.select().from(transactions).where(and(eq(transactions.accountId, accountId), gte(transactions.postedOn, from))).orderBy(asc(transactions.postedOn), asc(transactions.id));
+  const pieces = await splitsFor(db, rows.filter((r) => r.amountCents < 0).map((r) => r.id));
+  return rows.map((r) => {
+    const label = r.vendor ?? r.description;
+    const tx = { id: r.id, date: r.postedOn, label, cents: r.amountCents, match: r.vendorKey?.toLowerCase() ?? null, other: null, parts: [] };
+    if (r.flow === "transfer") {
+      if (r.flowNote === "Card payment") return { ...tx, match: OTHER_ROWS.card, other: { key: OTHER_ROWS.card, label: "Card payments" } };
+      if (r.flowNote?.startsWith("Pass-through")) return { ...tx, match: null, other: { key: OTHER_ROWS.through, label: "Money passing through" } };
+      if (r.amountCents > 0) return { ...tx, match: null, other: { key: OTHER_ROWS.movedIn, label: "Money moved in" } };
+      return { ...tx, match: null, parts: [{ category: TRANSFERS, label: budgetLabel(TRANSFERS), cents: r.amountCents }] };
     }
-    if (!forecast) return [];
-    const tagged = new Set(tags.filter((t) => t.month === month).map((t) => t.category || null));
-    return [compareMonth({ month, savedOn: row?.takenOn ?? null, asOf, forecast, payForecastCents, spends: spending, pay: payRows, unforeseen: tagged })];
+    if (r.amountCents > 0) return { ...tx, other: { key: OTHER_ROWS.in, label: "Other money in" } };
+    const split = pieces.get(r.id);
+    const parts = split?.length ? split.map((p) => ({ category: p.category, cents: p.amountCents })) : [{ category: r.category, cents: r.amountCents }];
+    return { ...tx, parts: parts.map((p) => ({ ...p, label: budgetLabel(p.category) })) };
   });
 }
 
-/** Tags a category's miss in a month as unforeseen, or takes the tag off. */
-export async function setUnforeseen(db: Db, month: string, category: string | null, on: boolean) {
-  const key = { month, category: category ?? "" };
-  if (on) await db.insert(unforeseen).values(key).onConflictDoNothing();
-  else await db.delete(unforeseen).where(and(eq(unforeseen.month, key.month), eq(unforeseen.category, key.category)));
+/** This month so far and the last few whole months, newest first, each with its forecast and what really happened. */
+export async function loadActuals(db: Db): Promise<MonthData[]> {
+  const checking = await checkingAccount(db);
+  if (!checking) return [];
+  const mine = eq(transactions.accountId, checking.id);
+  const [[first], [latest]] = await Promise.all([
+    db.select({ date: transactions.postedOn }).from(transactions).where(mine).orderBy(asc(transactions.postedOn)).limit(1),
+    db.select({ date: transactions.postedOn }).from(transactions).where(mine).orderBy(desc(transactions.postedOn)).limit(1),
+  ]);
+  if (!first || !latest) return [];
+  const asOf = latest.date;
+  // A forecast needs the 90 days before it that everyday budgets average.
+  const months = Array.from({ length: MONTHS_BACK + 1 }, (_, back) => monthOf(monthStart(asOf, back))).filter((m) => addDays(`${m}-01`, -BUDGET_DAYS) >= first.date);
+  if (!months.length) return [];
+  const [h, txs, saved, savedLines, tags] = await Promise.all([
+    loadHistory(db, checking.id, asOf),
+    realTxs(db, checking.id, `${months[months.length - 1]}-01`),
+    db.select().from(forecastMonths),
+    db.select().from(forecastLines),
+    db.select().from(unforeseen),
+  ]);
+  return Promise.all(
+    months.map(async (month): Promise<MonthData> => {
+      const start = `${month}-01`;
+      const last = addDays(start, daysInMonth(start) - 1 + MATCH_DAYS);
+      const row = saved.find((s) => s.month === month);
+      const [before] = await db.select({ cents: transactions.balanceCents }).from(transactions).where(and(mine, lt(transactions.postedOn, start))).orderBy(desc(transactions.postedOn), desc(transactions.id)).limit(1);
+      return {
+        month,
+        savedOn: row?.takenOn ?? null,
+        startCents: before?.cents ?? 0,
+        through: asOf,
+        lines: row ? savedLines.filter((l) => l.month === month).map(({ kind, label, match, category, on, cents }) => ({ kind, label, match, category, on, cents })) : planMonth(h, month),
+        txs: txs.filter((t) => t.date >= start && t.date <= last),
+        unforeseen: tags.filter((t) => t.month === month).map((t) => t.category),
+      };
+    }),
+  );
+}
+
+/** Tags a row in a month's comparison as unforeseen, or takes the tag off. False when there is no such row. */
+export async function setUnforeseen(db: Db, month: string, tag: string, on: boolean): Promise<boolean> {
+  const known = tag === "" || tag === TRANSFERS || (Object.values(OTHER_ROWS) as string[]).includes(tag) || (await isCategory(db, tag));
+  if (!known) return false;
+  if (on) await db.insert(unforeseen).values({ month, category: tag }).onConflictDoNothing();
+  else await db.delete(unforeseen).where(and(eq(unforeseen.month, month), eq(unforeseen.category, tag)));
+  return true;
 }

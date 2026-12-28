@@ -434,7 +434,7 @@ export const proposals = sqliteTable(
 
 export type ProposalRow = typeof proposals.$inferSelect;
 
-/** A month whose forecast was saved near its 1st, so the real numbers can be compared with it later. */
+/** A month whose checking forecast was saved in its first days, so later budget changes don't rewrite what was predicted. */
 export const forecastMonths = sqliteTable("forecast_months", {
   /** "2027-01". */
   month: text("month").primaryKey(),
@@ -443,7 +443,7 @@ export const forecastMonths = sqliteTable("forecast_months", {
   createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
 });
 
-/** One expected amount in a saved month: a bill on a date, a category's everyday budget, a paycheck. Never changed after it is saved, except to follow a category rename. */
+/** One thing a saved forecast expected to move checking: a bill or paycheck on a date, or a category's everyday budget. Only a category rename changes it later. */
 export const forecastLines = sqliteTable(
   "forecast_lines",
   {
@@ -451,14 +451,15 @@ export const forecastLines = sqliteTable(
     month: text("month")
       .notNull()
       .references(() => forecastMonths.month, { onDelete: "cascade" }),
-    /** transfer: money moved out of checking to cash or savings, which is not spending. */
-    kind: text("kind").$type<"bill" | "everyday" | "planned" | "pay" | "transfer">().notNull(),
+    kind: text("kind").$type<"bill" | "pay" | "card" | "everyday">().notNull(),
     label: text("label").notNull(),
-    /** Spending category, or null for Uncategorized (and for pay and transfers). */
+    /** Bills and pay: the vendorKey, lowercased, that the real transaction will have. */
+    match: text("match"),
+    /** Everyday: the budget's category, or null for Uncategorized. */
     category: text("category"),
-    /** The day it was expected; null when it is spread over the month. */
+    /** The day it was expected; null when it is spread evenly over the month. */
     on: text("on"),
-    /** Positive cents. */
+    /** Signed: money out of checking is negative. */
     cents: integer("cents").notNull(),
   },
   (t) => [index("forecast_lines_month").on(t.month)],
@@ -466,12 +467,12 @@ export const forecastLines = sqliteTable(
 
 export type ForecastLineRow = typeof forecastLines.$inferSelect;
 
-/** A forecast miss you tagged "unforeseen", like a car repair: one-off, so tuning the forecast should skip it. */
+/** A forecast miss you tagged "unforeseen", like a car repair: a one-off, so tuning the forecast should skip it. */
 export const unforeseen = sqliteTable(
   "unforeseen",
   {
     month: text("month").notNull(),
-    /** The category's name; follows a rename. "" = Uncategorized. */
+    /** The category's name; follows a rename. "" = Uncategorized, and "__card" and the like are rows that aren't a category. */
     category: text("category").notNull(),
   },
   (t) => [primaryKey({ columns: [t.month, t.category] })],

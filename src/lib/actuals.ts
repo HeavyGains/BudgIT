@@ -1,109 +1,215 @@
 /**
- * Forecast vs actual: what a month was expected to cost by category,
- * against what it really cost. Pure functions, no database, so they are
- * easy to test.
+ * Predicted vs actual: a month's checking balance as it was forecast on
+ * the 1st, beside what really happened, and why the two differ. The
+ * reasons always add up to the exact gap. Pure functions, no database, so
+ * they are easy to test and can run in the browser for any day you pick.
  */
-import { stepDate, type Cadence } from "./recurrence";
-import { categoryUsual, daysInMonth, monthOf, monthStart, type CatSpend } from "./usual";
+import { addDays, daysBetween } from "./recurrence";
+import { daysInMonth } from "./usual";
 
-/** A forecast is saved only this early in a month; later it would already know how the month went. */
-export const SAVE_BY_DAY = 7;
-
-/** Off by 15% is a miss, but never under $25, and $100 always is, so a big bill can't hide one. */
-const MISS_SHARE = 0.15;
-const MISS_MIN_CENTS = 2500;
-const MISS_MAX_CENTS = 10000;
-
-export type Money = { date: string; cents: number };
-
-export type MissRow = {
-  /** null = Uncategorized. */
+/** What a forecast expected to move checking. Signed cents: money out is negative. */
+export type PlanLine = {
+  kind: "bill" | "pay" | "card" | "everyday";
+  label: string;
+  /** Bills, pay and card: what the real transaction is matched on. */
+  match: string | null;
+  /** Everyday: the category. */
   category: string | null;
-  forecastCents: number;
-  actualCents: number;
-  /** actual - forecast: above 0 cost more than expected. */
-  diffCents: number;
-  /** Far enough off to matter. In a month still going, only spending past the forecast counts. */
-  miss: boolean;
-  /** You tagged it as a one-off nobody could plan for. */
-  unforeseen: boolean;
+  /** null = spread evenly over the month. */
+  on: string | null;
+  cents: number;
 };
 
-export type MonthActuals = {
+/** A real checking transaction. */
+export type RealTx = {
+  id: number;
+  date: string;
+  label: string;
+  match: string | null;
+  cents: number;
+  /** Money in with nothing to match, money passing through, and so on: the row it falls in when no plan line claims it. */
+  other: { key: string; label: string } | null;
+  /** Its categories otherwise; more than one when it is split. */
+  parts: { category: string | null; label: string; cents: number }[];
+};
+
+export type MonthData = {
   /** "2026-12" */
   month: string;
-  /** The day the forecast was saved, or null when it was worked out afterward from the months before. */
+  /** The day the forecast was saved, or null when it was redone from what was known before the 1st. */
   savedOn: string | null;
-  /** The whole month is in. */
-  done: boolean;
-  /** Last day of data counted. */
+  /** Checking going into the 1st: both lines start here. */
+  startCents: number;
+  /** Last day with real numbers. */
   through: string;
-  spendForecastCents: number;
-  spendActualCents: number;
-  payForecastCents: number;
-  payActualCents: number;
-  /** Whole-month spending difference with unforeseen misses left out. */
-  tunedDiffCents: number;
-  rows: MissRow[];
+  lines: PlanLine[];
+  /** The month's transactions, plus a few days after it so a late bill can be found. */
+  txs: RealTx[];
+  /** Rows tagged as one-offs nobody could plan for: a category name, "" for Uncategorized, or another row's key like "__card". */
+  unforeseen: string[];
 };
 
-/** Every date in `month` that a repeat falls on, counting forward from `next`. */
-export function datesInMonth(next: string, cadence: Cadence, anchorDay: number, month: string): string[] {
-  const out: string[] = [];
-  for (let d = next, i = 0; i < 400 && monthOf(d) <= month; i++, d = stepDate(d, cadence, anchorDay)) if (monthOf(d) === month) out.push(d);
+export type DayPoint = { date: string; planCents: number; /** null after the last day with real numbers. */ actualCents: number | null };
+
+const monthEnd = (month: string) => `${month}-${daysInMonth(`${month}-01`)}`;
+
+/** What a line has moved checking by the end of a day. */
+function planBy(l: PlanLine, month: string, day: string): number {
+  if (l.on !== null) return l.on <= day ? l.cents : 0;
+  return Math.round((l.cents * Number(day.slice(8))) / daysInMonth(`${month}-01`));
+}
+
+/** Both balances at the end of each day of the month. */
+export function dayPoints(m: MonthData): DayPoint[] {
+  const out: DayPoint[] = [];
+  for (let date = `${m.month}-01`; date <= monthEnd(m.month); date = addDays(date, 1)) {
+    const planCents = m.startCents + m.lines.reduce((t, l) => t + planBy(l, m.month, date), 0);
+    const actualCents = date > m.through ? null : m.startCents + m.txs.reduce((t, x) => t + (x.date <= date ? x.cents : 0), 0);
+    out.push({ date, planCents, actualCents });
+  }
   return out;
 }
 
-/**
- * A forecast for a month that never had one saved: each category's average
- * over the (up to 3) whole months before it. It only looks at earlier
- * months, so it is a fair test of what could have been known. Null without
- * a whole month before it.
- */
-export function rebuilt(spends: CatSpend[], month: string, firstDate: string): Map<string | null, number> | null {
-  const usual = categoryUsual(spends, `${month}-01`, firstDate);
-  return usual.size ? new Map([...usual].map(([c, u]) => [c, u.monthlyCents])) : null;
+/** How far a real charge can land from its expected day, and still be that bill. */
+export const MATCH_DAYS = 15;
+/** A bill's amount can move, but a charge over 3 times off is something else. */
+const MATCH_RATIO = 3;
+
+/** Pairs each expected bill, paycheck and card payment with the real transaction closest to its day. */
+export function pairUp(lines: PlanLine[], txs: RealTx[]): Map<PlanLine, RealTx> {
+  const options = lines.flatMap((line) =>
+    line.on === null || line.match === null
+      ? []
+      : txs.flatMap((tx) => {
+          const days = Math.abs(daysBetween(line.on!, tx.date));
+          const sizes = [Math.abs(line.cents), Math.abs(tx.cents)];
+          const ratio = Math.max(...sizes) / Math.max(1, Math.min(...sizes));
+          const fits = tx.match === line.match && tx.cents > 0 === line.cents > 0 && days <= MATCH_DAYS && (line.kind !== "bill" || ratio <= MATCH_RATIO);
+          return fits ? [{ line, tx, days, ratio }] : [];
+        }),
+  );
+  options.sort((a, b) => a.days - b.days || a.ratio - b.ratio);
+  const out = new Map<PlanLine, RealTx>();
+  const used = new Set<RealTx>();
+  for (const { line, tx } of options) {
+    if (out.has(line) || used.has(tx)) continue;
+    out.set(line, tx);
+    used.add(tx);
+  }
+  return out;
 }
 
-/** Puts a month's real spending and pay beside its forecast, biggest difference first. */
-export function compareMonth(input: {
-  month: string;
-  savedOn: string | null;
-  asOf: string;
-  forecast: Map<string | null, number>;
-  payForecastCents: number;
-  spends: CatSpend[];
-  pay: Money[];
-  unforeseen: Set<string | null>;
-}): MonthActuals {
-  const { month, asOf, forecast } = input;
-  const start = `${month}-01`;
-  const end = `${month}-${daysInMonth(start)}`;
-  const done = monthStart(asOf) > start;
-  const inMonth = (d: string) => monthOf(d) === month && d <= asOf;
-  const actual = new Map<string | null, number>();
-  for (const s of input.spends) if (inMonth(s.date)) actual.set(s.category, (actual.get(s.category) ?? 0) + s.cents);
-  const rows = [...new Set([...forecast.keys(), ...actual.keys()])]
-    .map((category): MissRow => {
-      const forecastCents = forecast.get(category) ?? 0;
-      const actualCents = actual.get(category) ?? 0;
-      const diffCents = actualCents - forecastCents;
-      const far = Math.abs(diffCents) >= Math.max(MISS_MIN_CENTS, Math.min(MISS_MAX_CENTS, forecastCents * MISS_SHARE));
-      return { category, forecastCents, actualCents, diffCents, miss: far && (done || diffCents > 0), unforeseen: input.unforeseen.has(category) };
-    })
-    .filter((r) => r.forecastCents || r.actualCents)
-    .sort((a, b) => Math.abs(b.diffCents) - Math.abs(a.diffCents) || (a.category ?? "").localeCompare(b.category ?? ""));
-  const sum = (f: (r: MissRow) => number) => rows.reduce((t, r) => t + f(r), 0);
-  return {
-    month,
-    savedOn: input.savedOn,
-    done,
-    through: done ? end : asOf,
-    spendForecastCents: sum((r) => r.forecastCents),
-    spendActualCents: sum((r) => r.actualCents),
-    payForecastCents: input.payForecastCents,
-    payActualCents: input.pay.filter((p) => inMonth(p.date)).reduce((t, p) => t + p.cents, 0),
-    tunedDiffCents: sum((r) => (r.unforeseen ? 0 : r.diffCents)),
-    rows,
+export type Reason = "timing" | "amounts" | "everyday" | "unplanned";
+
+export type GapRow = {
+  key: string;
+  label: string;
+  /** What it adds to (or takes from) the real balance compared with the forecast. */
+  cents: number;
+  planCents: number;
+  actualCents: number;
+  why: { kind: "early" | "late" | "due" | "missing" | "amount" | "spread" | "dated" | "new"; expected: string | null; came: string | null };
+  /** Everyday and unplanned rows: how many charges, and the biggest. */
+  count: number;
+  biggest: { label: string; date: string; cents: number }[];
+  /** What an "unforeseen" tag on it is saved under; null when it can't be tagged. */
+  tag: string | null;
+  unforeseen: boolean;
+};
+
+export type Gap = {
+  date: string;
+  planCents: number;
+  actualCents: number;
+  /** actual - predicted. The groups add up to exactly this. */
+  gapCents: number;
+  /** The gap with unforeseen rows left out. */
+  tunedCents: number;
+  groups: { reason: Reason; cents: number; rows: GapRow[] }[];
+};
+
+/** Why the real balance differs from the predicted one at the end of a day. */
+export function explain(m: MonthData, date: string): Gap {
+  const rows: Record<Reason, GapRow[]> = { timing: [], amounts: [], everyday: [], unplanned: [] };
+  const pairs = pairUp(m.lines, m.txs);
+  const claimed = new Set([...pairs.values()]);
+
+  m.lines.forEach((l, i) => {
+    if (l.kind === "everyday") return;
+    const tx = pairs.get(l);
+    const planCents = planBy(l, m.month, date);
+    const actualCents = tx && tx.date <= date ? tx.cents : 0;
+    const cents = actualCents - planCents;
+    if (!cents) return;
+    // Known by now only: a bill that comes later is still just "not here yet" on this day.
+    const came = tx && tx.date <= m.through ? tx.date : null;
+    const waiting = !tx && daysBetween(l.on!, m.through) <= MATCH_DAYS;
+    const kind = planCents && actualCents ? "amount" : actualCents ? "early" : tx ? "late" : waiting ? "due" : "missing";
+    const reason: Reason = kind === "amount" || kind === "missing" ? "amounts" : "timing";
+    // Four paychecks each a bit off read as one row.
+    const same = kind === "amount" ? rows.amounts.find((r) => r.key === `${l.kind}:${l.match}:amount`) : undefined;
+    if (same) {
+      same.cents += cents;
+      same.planCents += planCents;
+      same.actualCents += actualCents;
+      same.count += 1;
+      return;
+    }
+    rows[reason].push({ key: `${l.kind}:${l.match}:${kind === "amount" ? kind : i}`, label: l.label, cents, planCents, actualCents, why: { kind, expected: l.on, came }, count: actualCents ? 1 : 0, biggest: [], tag: null, unforeseen: false });
+  });
+
+  // Everything else goes by category: what its budget expected by now against every charge in it.
+  type Bucket = { label: string; plan: number; lines: PlanLine[]; charges: { label: string; date: string; cents: number }[] };
+  const buckets = new Map<string, Bucket>();
+  const bucket = (key: string, label: string) => {
+    if (!buckets.has(key)) buckets.set(key, { label, plan: 0, lines: [], charges: [] });
+    return buckets.get(key)!;
   };
+  for (const l of m.lines) {
+    if (l.kind !== "everyday") continue;
+    const b = bucket(l.category ?? "", l.label);
+    b.lines.push(l);
+    b.plan += planBy(l, m.month, date);
+  }
+  for (const tx of m.txs) {
+    if (tx.date > date || claimed.has(tx)) continue;
+    if (tx.other) bucket(tx.other.key, tx.other.label).charges.push({ label: tx.label, date: tx.date, cents: tx.cents });
+    else for (const p of tx.parts) bucket(p.category ?? "", p.label).charges.push({ label: tx.label, date: tx.date, cents: p.cents });
+  }
+  const tagged = new Set(m.unforeseen);
+  for (const [key, b] of buckets) {
+    const actualCents = b.charges.reduce((t, c) => t + c.cents, 0);
+    const cents = actualCents - b.plan;
+    if (!cents) continue;
+    rows[b.lines.length ? "everyday" : "unplanned"].push({
+      key,
+      label: b.label,
+      cents,
+      planCents: b.plan,
+      actualCents,
+      why: { kind: !b.lines.length ? "new" : b.lines.every((l) => l.on === null) ? "spread" : "dated", expected: null, came: null },
+      count: b.charges.length,
+      biggest: [...b.charges].sort((x, y) => Math.abs(y.cents) - Math.abs(x.cents)).slice(0, 2),
+      tag: key,
+      unforeseen: tagged.has(key),
+    });
+  }
+
+  const groups = (Object.keys(rows) as Reason[])
+    .map((reason) => ({ reason, cents: rows[reason].reduce((t, r) => t + r.cents, 0), rows: rows[reason].sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents)) }))
+    .filter((g) => g.rows.length)
+    .sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents));
+  const gapCents = groups.reduce((t, g) => t + g.cents, 0);
+  const planCents = m.startCents + m.lines.reduce((t, l) => t + planBy(l, m.month, date), 0);
+  const skipped = groups.flatMap((g) => g.rows).reduce((t, r) => t + (r.unforeseen ? r.cents : 0), 0);
+  return { date, planCents, actualCents: planCents + gapCents, gapCents, tunedCents: gapCents - skipped, groups };
+}
+
+/** Rows that aren't a category, by the key their tag is saved under. */
+export const OTHER_ROWS = { card: "__card", through: "__through", movedIn: "__moved_in", in: "__in" } as const;
+
+/** The last day to compare: the month's end, or the last day with real numbers. */
+export function lastDay(m: Pick<MonthData, "month" | "through">): string {
+  const end = monthEnd(m.month);
+  return m.through < end ? m.through : end;
 }
